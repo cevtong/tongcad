@@ -1,0 +1,3189 @@
+<!DOCTYPE html>
+<!-- tongCAD. Copyright (C) 2026 Ahmet Cevdet Tongarlak. License: GPL-3.0, see LICENSE. No warranty. -->
+<html lang="tr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'"><title>tongCAD</title>
+<meta name="claude:search" content="A 2D CAD editor in Turkish that opens DWG and DXF drawings in the browser. The user draws lines and polylines, moves, copies, rotates, scales and joins objects, measures area and distance, edits polyline properties such as vertices, elevation and layer, and saves a DXF. A dark drawing canvas with a toolbar, a command line and a properties panel, similar to AutoCAD or DWG TrueView. Can be installed as a desktop app from the Claude desktop app.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#191c1f">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="fonts.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pan:light-dark(#fff,#1f2428);--ink:light-dark(#111416,#eef1f3);--mut:light-dark(#4d575e,#a3adb4);--line:light-dark(#b4bdc4,#373f45);--red:light-dark(#cf1c10,#ff5a4c);--cv:#191c1f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) min(var(--pw,288px),70vw);grid-template-areas:"t t" "c p" "k p";overflow:hidden}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
+[hidden]{display:none!important}
+@media(max-width:639px){body{grid-template:auto minmax(0,1fr) auto min(var(--ph,36%),60%)/minmax(0,1fr);grid-template-areas:"t" "c" "k" "p"}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{grid-area:t;display:flex;overflow-x:auto;background:var(--pan);border-bottom:1px solid var(--line);scrollbar-width:thin}
+header div{display:flex;padding:4px;border-right:1px solid var(--line);flex:none}
+header button{border:0;background:none;border-radius:4px;min-width:50px;height:52px;padding:4px 7px;display:grid;justify-items:center;align-content:center;gap:3px;font-size:13px;white-space:nowrap}
+header button:hover{background:var(--bg)}header button.on{background:var(--red);color:light-dark(#fff,#16191c)}
+header svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<header id="bar" role="toolbar" aria-label="Komutlar"></header>
+<input type="file" id="file" accept=".dwg,.dxf,.DWG,.DXF" hidden>
+<style>
+main{grid-area:c;position:relative;background:var(--cv);overflow:hidden;touch-action:none}
+main canvas{position:absolute;inset:0;width:100%;height:100%}#top{cursor:none}#top.hand{cursor:grab}
+#wait{position:absolute;inset:0;display:grid;place-content:center;background:#191c1fe0;color:#fff;font-size:17px;text-align:center;padding:20px}
+#name{position:absolute;left:12px;top:9px;color:#c4ccd2;font-size:13px;pointer-events:none;max-width:85%}
+</style>
+<main id="stage"><canvas id="base"></canvas><canvas id="top" aria-label="Çizim alanı"></canvas><div id="name"></div><div id="wait" role="status" hidden></div></main>
+<style>
+#cmd{grid-area:k;background:var(--pan);border-top:1px solid var(--line);padding:6px 10px 8px}
+#log{color:var(--mut);font-size:13px;line-height:18px;height:min(var(--lh,36px),50vh);overflow-y:auto;overflow-wrap:anywhere}
+#cmd form{display:flex;gap:6px;align-items:center;margin-top:4px;overflow-x:auto;scrollbar-width:none}#cmd form button{flex:none}
+#msg{font-weight:600;height:20px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#in{flex:1 1 110px;height:36px;border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:0 9px;font-size:16px}
+#cmd button{height:36px;border:1px solid var(--line);background:none;border-radius:4px;padding:0 10px}#cmd button.on{border-color:var(--red);color:var(--red);font-weight:600}
+#opts{display:contents}
+#snaps{display:flex;gap:4px;overflow-x:auto;margin-top:6px;scrollbar-width:thin}#cmd #snaps button{flex:none;display:flex;align-items:center;gap:5px;height:34px;padding:0 9px 0 6px;font-size:13px;color:var(--mut)}#cmd #snaps button.on{color:var(--red);background:color-mix(in srgb,var(--red) 9%,transparent)}#snaps.off{opacity:.45}
+#snaps svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2}
+</style>
+<section id="cmd"><div id="log" role="log"></div><div id="msg"></div><form id="f"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Komut satırı"><span id="opts"></span><button type="button" id="ok">Enter</button><button type="button" id="esc">Esc</button><button type="button" id="osnap" title="F3">Yakala</button><button type="button" id="ortho" title="F8">Orto</button></form><div id="snaps" role="group" aria-label="Yakalama noktaları"></div></section>
+<style>
+aside{grid-area:p;background:var(--pan);border-left:1px solid var(--line);overflow-y:auto;border-top:0}
+@media(max-width:639px){aside{border-left:0;border-top:1px solid var(--line)}}
+#read{background:var(--red);color:light-dark(#fff,#16191c);padding:12px 14px}
+#read p{margin:0;font-size:13px;overflow-wrap:anywhere}#big{font:600 34px/1.1 "Inter Tight",Inter,sans-serif;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+aside h2{font:600 15px/1.3 "Inter Tight",Inter,sans-serif;margin:0;padding:11px 14px 5px}
+.r{display:grid;grid-template-columns:104px minmax(0,1fr);gap:8px;align-items:center;padding:0 14px;min-height:32px;border-bottom:1px solid color-mix(in srgb,var(--line) 45%,transparent)}
+.r>span:first-child,.r>label{color:var(--mut);font-size:13px}.r output{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;user-select:text}
+.r input:not([type=checkbox]),.r select{width:100%;height:28px;border:1px solid var(--line);border-radius:3px;background:var(--bg);padding:0 6px;font-variant-numeric:tabular-nums}
+.r .nav input[type=color]{padding:2px;width:36px;flex:none}.r input[type=checkbox]{width:18px;height:18px;accent-color:var(--red)}
+.acts{display:flex;flex-wrap:wrap;gap:6px;padding:9px 14px}.acts button,.nav button{border:1px solid var(--line);background:none;border-radius:4px;min-height:32px;padding:3px 10px}.acts button:hover{border-color:var(--red)}
+.nav{display:flex;gap:6px;align-items:center}.nav button{padding:0 9px}
+.lay{display:flex;gap:9px;align-items:center;padding:3px 14px;min-height:32px}.lay input{width:17px;height:17px;accent-color:var(--red);flex:none}.lay i{width:13px;height:13px;border:1px solid var(--mut);flex:none}.lay span{overflow-wrap:anywhere;flex:1}
+.warn{margin:6px 14px;font-size:13px;color:var(--red)}small{display:block;color:var(--mut);font-size:13px;padding:12px 14px}small a{color:inherit}#app{border-top:1px solid var(--line);margin-top:8px}
+</style>
+<aside><div id="read"><p id="cap">Alan</p><div id="big">–</div><p id="sub"></p></div><div id="props"></div>
+<h2>Birim ve katmanlar</h2><div class="r"><label for="unit">Çizim birimi</label><select id="unit"><option value="">Belirsiz</option><option value="mm">Milimetre</option><option value="cm">Santimetre</option><option value="m">Metre</option></select></div>
+<div class="r"><label for="cur">Aktif katman</label><select id="cur"></select></div><div id="layers"></div>
+<div class="r"><label for="newlay">Yeni katman</label><input id="newlay" placeholder="Ad yazıp Enter"></div>
+<div id="app" class="acts" hidden><button type="button" id="inst"></button></div>
+<small>© 2026 Ahmet Cevdet Tongarlak. Lisans: <a href="https://github.com/cevtong/tongcad">GPL-3.0, kaynak kod</a>. <span id="ver"></span> Dosyan bu bilgisayarda işlenir, bir yere yüklenmez. DWG okuma: <a href="https://github.com/mlightcad/libredwg-web">LibreDWG</a> (GPL-3.0).</small></aside>
+<style>
+/* panels: drag the edge to resize, the tab on the edge closes and opens */
+.edge{z-index:5;touch-action:none}.edge:hover,.edge.drag,.edge:focus-visible{background:var(--red);outline:0}
+#ep{grid-area:p;width:7px;margin-left:-4px;cursor:col-resize}#ek{grid-area:k;align-self:start;height:7px;margin-top:-4px;cursor:row-resize}
+.tab{grid-area:c;z-index:4;border:1px solid var(--line);background:var(--pan);color:var(--mut);font-size:13px;line-height:1;padding:0;display:flex;align-items:center;justify-content:center;gap:6px}.tab:hover{color:var(--red);border-color:var(--red)}
+#tp{align-self:center;justify-self:end;writing-mode:vertical-rl;width:24px;height:112px;border-right:0;border-radius:6px 0 0 6px}
+#tk{align-self:end;justify-self:center;width:136px;height:24px;border-bottom:0;border-radius:6px 6px 0 0}
+#log p{margin:0}#log p:not(:last-child){opacity:.7}
+body.pmini{grid-template-columns:minmax(0,1fr) 0}body.pmini #ep,body.kmini #ek{display:none}
+body.pmini aside{grid-area:c;align-self:start;justify-self:start;z-index:2;margin:34px 0 0 12px;max-width:min(300px,70%);border:0;border-radius:4px;pointer-events:none;display:none}body.pmini.val aside{display:block}
+body.pmini aside>:not(#read){display:none!important}body.pmini #read{padding:8px 12px}body.pmini #big{font-size:24px}
+body.kmini #cmd{grid-area:c;align-self:end;z-index:2;margin-bottom:24px;border-bottom:1px solid var(--line);display:none}body.kmini.busy #cmd{display:block}
+body.kmini #snaps,body.kmini #log p:not(:last-child),body.kmini:not(.note) #log{display:none}body.kmini #log{height:auto;max-height:72px}
+@media(max-width:639px){body.pmini{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto 0}#ep{width:auto;height:9px;margin:-4px 0 0;align-self:start;cursor:row-resize}}
+</style>
+<div id="ep" class="edge" role="separator" tabindex="0" aria-label="Özellikler panelinin boyutu" title="Sürükle: boyut. Çift tık: ilk hâli"></div>
+<div id="ek" class="edge" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Komut satırının boyutu" title="Sürükle: boyut. Çift tık: ilk hâli"></div>
+<button type="button" id="tp" class="tab"></button><button type="button" id="tk" class="tab"></button>
+<script type="text/plain" id="tpl">0
+SECTION
+2
+HEADER
+9
+$ACADVER
+1
+AC1015
+9
+$ACADMAINTVER
+70
+6
+9
+$DWGCODEPAGE
+3
+ANSI_1252
+9
+$INSBASE
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$EXTMIN
+10
+1e+20
+20
+1e+20
+30
+1e+20
+9
+$EXTMAX
+10
+-1e+20
+20
+-1e+20
+30
+-1e+20
+9
+$LIMMIN
+10
+0.0
+20
+0.0
+9
+$LIMMAX
+10
+420.0
+20
+297.0
+9
+$ORTHOMODE
+70
+0
+9
+$REGENMODE
+70
+1
+9
+$FILLMODE
+70
+1
+9
+$QTEXTMODE
+70
+0
+9
+$MIRRTEXT
+70
+1
+9
+$LTSCALE
+40
+1.0
+9
+$ATTMODE
+70
+1
+9
+$TEXTSIZE
+40
+2.5
+9
+$TRACEWID
+40
+1.0
+9
+$TEXTSTYLE
+7
+Standard
+9
+$CLAYER
+8
+0
+9
+$CELTYPE
+6
+ByLayer
+9
+$CECOLOR
+62
+256
+9
+$CELTSCALE
+40
+1.0
+9
+$DISPSILH
+70
+0
+9
+$DIMSCALE
+40
+1.0
+9
+$DIMASZ
+40
+2.5
+9
+$DIMEXO
+40
+0.625
+9
+$DIMDLI
+40
+3.75
+9
+$DIMRND
+40
+0.0
+9
+$DIMDLE
+40
+0.0
+9
+$DIMEXE
+40
+1.25
+9
+$DIMTP
+40
+0.0
+9
+$DIMTM
+40
+0.0
+9
+$DIMTXT
+40
+2.5
+9
+$DIMCEN
+40
+2.5
+9
+$DIMTSZ
+40
+0.0
+9
+$DIMTOL
+70
+0
+9
+$DIMLIM
+70
+0
+9
+$DIMTIH
+70
+0
+9
+$DIMTOH
+70
+0
+9
+$DIMSE1
+70
+0
+9
+$DIMSE2
+70
+0
+9
+$DIMTAD
+70
+1
+9
+$DIMZIN
+70
+8
+9
+$DIMBLK
+1
+
+9
+$DIMASO
+70
+1
+9
+$DIMSHO
+70
+1
+9
+$DIMPOST
+1
+
+9
+$DIMAPOST
+1
+
+9
+$DIMALT
+70
+0
+9
+$DIMALTD
+70
+3
+9
+$DIMALTF
+40
+0.03937007874
+9
+$DIMLFAC
+40
+1.0
+9
+$DIMTOFL
+70
+1
+9
+$DIMTVP
+40
+0.0
+9
+$DIMTIX
+70
+0
+9
+$DIMSOXD
+70
+0
+9
+$DIMSAH
+70
+0
+9
+$DIMBLK1
+1
+
+9
+$DIMBLK2
+1
+
+9
+$DIMSTYLE
+2
+ISO-25
+9
+$DIMCLRD
+70
+0
+9
+$DIMCLRE
+70
+0
+9
+$DIMCLRT
+70
+0
+9
+$DIMTFAC
+40
+1.0
+9
+$DIMGAP
+40
+0.625
+9
+$DIMJUST
+70
+0
+9
+$DIMSD1
+70
+0
+9
+$DIMSD2
+70
+0
+9
+$DIMTOLJ
+70
+0
+9
+$DIMTZIN
+70
+8
+9
+$DIMALTZ
+70
+0
+9
+$DIMALTTZ
+70
+0
+9
+$DIMUPT
+70
+0
+9
+$DIMDEC
+70
+2
+9
+$DIMTDEC
+70
+2
+9
+$DIMALTU
+70
+2
+9
+$DIMALTTD
+70
+3
+9
+$DIMTXSTY
+7
+Standard
+9
+$DIMAUNIT
+70
+0
+9
+$DIMADEC
+70
+0
+9
+$DIMALTRND
+40
+0.0
+9
+$DIMAZIN
+70
+0
+9
+$DIMDSEP
+70
+44
+9
+$DIMATFIT
+70
+3
+9
+$DIMFRAC
+70
+0
+9
+$DIMLDRBLK
+1
+
+9
+$DIMLUNIT
+70
+2
+9
+$DIMLWD
+70
+-2
+9
+$DIMLWE
+70
+-2
+9
+$DIMTMOVE
+70
+0
+9
+$LUNITS
+70
+2
+9
+$LUPREC
+70
+4
+9
+$SKETCHINC
+40
+1.0
+9
+$FILLETRAD
+40
+10.0
+9
+$AUNITS
+70
+0
+9
+$AUPREC
+70
+2
+9
+$MENU
+1
+.
+9
+$ELEVATION
+40
+0.0
+9
+$PELEVATION
+40
+0.0
+9
+$THICKNESS
+40
+0.0
+9
+$LIMCHECK
+70
+0
+9
+$CHAMFERA
+40
+0.0
+9
+$CHAMFERB
+40
+0.0
+9
+$CHAMFERC
+40
+0.0
+9
+$CHAMFERD
+40
+0.0
+9
+$SKPOLY
+70
+0
+9
+$TDCREATE
+40
+2461398.655648148
+9
+$TDUCREATE
+40
+2458532.153996898
+9
+$TDUPDATE
+40
+2461398.655648148
+9
+$TDUUPDATE
+40
+2458532.1544311
+9
+$TDINDWG
+40
+0.0
+9
+$TDUSRTIMER
+40
+0.0
+9
+$USRTIMER
+70
+1
+9
+$ANGBASE
+50
+0.0
+9
+$ANGDIR
+70
+0
+9
+$PDMODE
+70
+0
+9
+$PDSIZE
+40
+0.0
+9
+$PLINEWID
+40
+0.0
+9
+$SPLFRAME
+70
+0
+9
+$SPLINETYPE
+70
+6
+9
+$SPLINESEGS
+70
+8
+9
+$HANDSEED
+5
+@@HANDSEED
+9
+$SURFTAB1
+70
+6
+9
+$SURFTAB2
+70
+6
+9
+$SURFTYPE
+70
+6
+9
+$SURFU
+70
+6
+9
+$SURFV
+70
+6
+9
+$UCSBASE
+2
+
+9
+$UCSNAME
+2
+
+9
+$UCSORG
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$UCSXDIR
+10
+1.0
+20
+0.0
+30
+0.0
+9
+$UCSYDIR
+10
+0.0
+20
+1.0
+30
+0.0
+9
+$UCSORTHOREF
+2
+
+9
+$UCSORTHOVIEW
+70
+0
+9
+$UCSORGTOP
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$UCSORGBOTTOM
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$UCSORGLEFT
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$UCSORGRIGHT
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$UCSORGFRONT
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$UCSORGBACK
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$PUCSBASE
+2
+
+9
+$PUCSNAME
+2
+
+9
+$PUCSORG
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$PUCSXDIR
+10
+1.0
+20
+0.0
+30
+0.0
+9
+$PUCSYDIR
+10
+0.0
+20
+1.0
+30
+0.0
+9
+$PUCSORTHOREF
+2
+
+9
+$PUCSORTHOVIEW
+70
+0
+9
+$PUCSORGTOP
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$PUCSORGBOTTOM
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$PUCSORGLEFT
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$PUCSORGRIGHT
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$PUCSORGFRONT
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$PUCSORGBACK
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$USERI1
+70
+0
+9
+$USERI2
+70
+0
+9
+$USERI3
+70
+0
+9
+$USERI4
+70
+0
+9
+$USERI5
+70
+0
+9
+$USERR1
+40
+0.0
+9
+$USERR2
+40
+0.0
+9
+$USERR3
+40
+0.0
+9
+$USERR4
+40
+0.0
+9
+$USERR5
+40
+0.0
+9
+$WORLDVIEW
+70
+1
+9
+$SHADEDGE
+70
+3
+9
+$SHADEDIF
+70
+70
+9
+$TILEMODE
+70
+1
+9
+$MAXACTVP
+70
+64
+9
+$PINSBASE
+10
+0.0
+20
+0.0
+30
+0.0
+9
+$PLIMCHECK
+70
+0
+9
+$PEXTMIN
+10
+1e+20
+20
+1e+20
+30
+1e+20
+9
+$PEXTMAX
+10
+-1e+20
+20
+-1e+20
+30
+-1e+20
+9
+$PLIMMIN
+10
+0.0
+20
+0.0
+9
+$PLIMMAX
+10
+420.0
+20
+297.0
+9
+$UNITMODE
+70
+0
+9
+$VISRETAIN
+70
+1
+9
+$PLINEGEN
+70
+0
+9
+$PSLTSCALE
+70
+1
+9
+$TREEDEPTH
+70
+3020
+9
+$CMLSTYLE
+2
+Standard
+9
+$CMLJUST
+70
+0
+9
+$CMLSCALE
+40
+20.0
+9
+$PROXYGRAPHICS
+70
+1
+9
+$MEASUREMENT
+70
+1
+9
+$CELWEIGHT
+370
+-1
+9
+$ENDCAPS
+280
+0
+9
+$JOINSTYLE
+280
+0
+9
+$LWDISPLAY
+290
+0
+9
+$INSUNITS
+70
+@@INSUNITS
+9
+$HYPERLINKBASE
+1
+
+9
+$STYLESHEET
+1
+
+9
+$XEDIT
+290
+1
+9
+$CEPSNTYPE
+380
+0
+9
+$PSTYLEMODE
+290
+1
+9
+$FINGERPRINTGUID
+2
+{AD9244FF-FB6A-414D-B4A7-5AAA781DE027}
+9
+$VERSIONGUID
+2
+{26FC3A91-9924-4297-865E-6CE7EAD2875D}
+9
+$EXTNAMES
+290
+1
+9
+$PSVPSCALE
+40
+0.0
+9
+$OLESTARTUP
+290
+0
+0
+ENDSEC
+0
+SECTION
+2
+CLASSES
+0
+CLASS
+1
+ACDBDICTIONARYWDFLT
+2
+AcDbDictionaryWithDefault
+3
+ObjectDBX Classes
+90
+0
+280
+0
+281
+0
+0
+CLASS
+1
+SUN
+2
+AcDbSun
+3
+SCENEOE
+90
+1153
+280
+0
+281
+0
+0
+CLASS
+1
+VISUALSTYLE
+2
+AcDbVisualStyle
+3
+ObjectDBX Classes
+90
+4095
+280
+0
+281
+0
+0
+CLASS
+1
+MATERIAL
+2
+AcDbMaterial
+3
+ObjectDBX Classes
+90
+1153
+280
+0
+281
+0
+0
+CLASS
+1
+SCALE
+2
+AcDbScale
+3
+ObjectDBX Classes
+90
+1153
+280
+0
+281
+0
+0
+CLASS
+1
+TABLESTYLE
+2
+AcDbTableStyle
+3
+ObjectDBX Classes
+90
+4095
+280
+0
+281
+0
+0
+CLASS
+1
+MLEADERSTYLE
+2
+AcDbMLeaderStyle
+3
+ACDB_MLEADERSTYLE_CLASS
+90
+4095
+280
+0
+281
+0
+0
+CLASS
+1
+DICTIONARYVAR
+2
+AcDbDictionaryVar
+3
+ObjectDBX Classes
+90
+0
+280
+0
+281
+0
+0
+CLASS
+1
+CELLSTYLEMAP
+2
+AcDbCellStyleMap
+3
+ObjectDBX Classes
+90
+1152
+280
+0
+281
+0
+0
+CLASS
+1
+MENTALRAYRENDERSETTINGS
+2
+AcDbMentalRayRenderSettings
+3
+SCENEOE
+90
+1024
+280
+0
+281
+0
+0
+CLASS
+1
+ACDBDETAILVIEWSTYLE
+2
+AcDbDetailViewStyle
+3
+ObjectDBX Classes
+90
+1025
+280
+0
+281
+0
+0
+CLASS
+1
+ACDBSECTIONVIEWSTYLE
+2
+AcDbSectionViewStyle
+3
+ObjectDBX Classes
+90
+1025
+280
+0
+281
+0
+0
+CLASS
+1
+RASTERVARIABLES
+2
+AcDbRasterVariables
+3
+ISM
+90
+0
+280
+0
+281
+0
+0
+CLASS
+1
+ACDBPLACEHOLDER
+2
+AcDbPlaceHolder
+3
+ObjectDBX Classes
+90
+0
+280
+0
+281
+0
+0
+CLASS
+1
+LAYOUT
+2
+AcDbLayout
+3
+ObjectDBX Classes
+90
+0
+280
+0
+281
+0
+0
+ENDSEC
+0
+SECTION
+2
+TABLES
+0
+TABLE
+2
+VPORT
+5
+8
+330
+0
+100
+AcDbSymbolTable
+70
+1
+0
+VPORT
+5
+23
+330
+8
+100
+AcDbSymbolTableRecord
+100
+AcDbViewportTableRecord
+2
+*Active
+70
+0
+10
+0.0
+20
+0.0
+11
+1.0
+21
+1.0
+12
+0.0
+22
+0.0
+13
+0.0
+23
+0.0
+14
+0.5
+24
+0.5
+15
+0.5
+25
+0.5
+16
+0.0
+26
+0.0
+36
+1.0
+17
+0.0
+27
+0.0
+37
+0.0
+40
+1000.0
+41
+1.34
+42
+50.0
+43
+0.0
+44
+0.0
+50
+0.0
+51
+0.0
+71
+0
+72
+1000
+73
+1
+74
+3
+75
+0
+76
+0
+77
+0
+78
+0
+281
+0
+65
+0
+146
+0.0
+0
+ENDTAB
+0
+TABLE
+2
+LTYPE
+5
+2
+330
+0
+100
+AcDbSymbolTable
+70
+3
+0
+LTYPE
+5
+24
+330
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbLinetypeTableRecord
+2
+ByBlock
+70
+0
+3
+
+72
+65
+73
+0
+40
+0.0
+0
+LTYPE
+5
+25
+330
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbLinetypeTableRecord
+2
+ByLayer
+70
+0
+3
+
+72
+65
+73
+0
+40
+0.0
+0
+LTYPE
+5
+26
+330
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbLinetypeTableRecord
+2
+Continuous
+70
+0
+3
+
+72
+65
+73
+0
+40
+0.0
+0
+ENDTAB
+0
+TABLE
+2
+LAYER
+5
+1
+330
+0
+100
+AcDbSymbolTable
+70
+2
+0
+LAYER
+5
+27
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+2
+0
+70
+0
+62
+7
+6
+Continuous
+370
+-3
+390
+13
+0
+LAYER
+5
+28
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+2
+Defpoints
+70
+0
+62
+7
+6
+Continuous
+290
+0
+370
+-3
+390
+13
+@@LAYER
+0
+ENDTAB
+0
+TABLE
+2
+STYLE
+5
+5
+330
+0
+100
+AcDbSymbolTable
+70
+1
+0
+STYLE
+5
+29
+330
+5
+100
+AcDbSymbolTableRecord
+100
+AcDbTextStyleTableRecord
+2
+Standard
+70
+0
+40
+0.0
+41
+1.0
+50
+0.0
+71
+0
+42
+2.5
+3
+txt
+4
+
+0
+ENDTAB
+0
+TABLE
+2
+VIEW
+5
+7
+330
+0
+100
+AcDbSymbolTable
+70
+0
+0
+ENDTAB
+0
+TABLE
+2
+UCS
+5
+6
+330
+0
+100
+AcDbSymbolTable
+70
+0
+0
+ENDTAB
+0
+TABLE
+2
+APPID
+5
+3
+330
+0
+100
+AcDbSymbolTable
+70
+3
+0
+APPID
+5
+2A
+330
+3
+100
+AcDbSymbolTableRecord
+100
+AcDbRegAppTableRecord
+2
+ACAD
+70
+0
+0
+APPID
+5
+2F
+330
+3
+100
+AcDbSymbolTableRecord
+100
+AcDbRegAppTableRecord
+2
+HATCHBACKGROUNDCOLOR
+70
+0
+0
+APPID
+5
+30
+330
+3
+100
+AcDbSymbolTableRecord
+100
+AcDbRegAppTableRecord
+2
+EZDXF
+70
+0
+0
+ENDTAB
+0
+TABLE
+2
+DIMSTYLE
+5
+4
+330
+0
+100
+AcDbSymbolTable
+70
+1
+100
+AcDbDimStyleTable
+0
+DIMSTYLE
+105
+2B
+330
+4
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+2
+Standard
+70
+0
+3
+
+4
+
+40
+1.0
+41
+2.5
+42
+0.625
+43
+3.75
+44
+1.25
+45
+0.0
+46
+0.0
+47
+0.0
+48
+0.0
+140
+2.5
+141
+2.5
+142
+0.0
+143
+0.03937007874
+144
+1.0
+145
+0.0
+146
+1.0
+147
+0.625
+148
+0.0
+71
+0
+72
+0
+73
+0
+74
+0
+75
+0
+76
+0
+77
+1
+78
+8
+79
+3
+170
+0
+171
+3
+172
+1
+173
+0
+174
+0
+175
+0
+176
+0
+177
+0
+178
+0
+179
+2
+271
+2
+272
+2
+273
+2
+274
+3
+275
+0
+276
+0
+277
+2
+278
+44
+279
+0
+280
+0
+281
+0
+282
+0
+283
+0
+284
+8
+285
+0
+286
+0
+288
+0
+289
+3
+371
+-2
+372
+-2
+0
+ENDTAB
+0
+TABLE
+2
+BLOCK_RECORD
+5
+9
+330
+0
+100
+AcDbSymbolTable
+70
+2
+0
+BLOCK_RECORD
+5
+17
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+2
+*Model_Space
+340
+1A
+0
+BLOCK_RECORD
+5
+1B
+330
+9
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+2
+*Paper_Space
+340
+1E
+@@BLOCK_RECORD
+0
+ENDTAB
+0
+ENDSEC
+0
+SECTION
+2
+BLOCKS
+0
+BLOCK
+5
+18
+330
+17
+100
+AcDbEntity
+8
+0
+100
+AcDbBlockBegin
+2
+*Model_Space
+70
+0
+10
+0.0
+20
+0.0
+30
+0.0
+3
+*Model_Space
+1
+
+0
+ENDBLK
+5
+19
+330
+17
+100
+AcDbEntity
+8
+0
+100
+AcDbBlockEnd
+0
+BLOCK
+5
+1C
+330
+1B
+100
+AcDbEntity
+8
+0
+100
+AcDbBlockBegin
+2
+*Paper_Space
+70
+0
+10
+0.0
+20
+0.0
+30
+0.0
+3
+*Paper_Space
+1
+
+0
+ENDBLK
+5
+1D
+330
+1B
+100
+AcDbEntity
+8
+0
+100
+AcDbBlockEnd
+@@BLOCKS
+0
+ENDSEC
+0
+SECTION
+2
+ENTITIES
+@@ENTITIES
+0
+ENDSEC
+0
+SECTION
+2
+OBJECTS
+0
+DICTIONARY
+5
+A
+330
+0
+100
+AcDbDictionary
+281
+1
+3
+ACAD_COLOR
+350
+B
+3
+ACAD_GROUP
+350
+C
+3
+ACAD_LAYOUT
+350
+D
+3
+ACAD_MATERIAL
+350
+E
+3
+ACAD_MLEADERSTYLE
+350
+F
+3
+ACAD_MLINESTYLE
+350
+10
+3
+ACAD_PLOTSETTINGS
+350
+11
+3
+ACAD_PLOTSTYLENAME
+350
+12
+3
+ACAD_SCALELIST
+350
+14
+3
+ACAD_TABLESTYLE
+350
+15
+3
+ACAD_VISUALSTYLE
+350
+16
+3
+EZDXF_META
+350
+2D
+0
+DICTIONARY
+5
+B
+330
+A
+100
+AcDbDictionary
+281
+1
+0
+DICTIONARY
+5
+C
+330
+A
+100
+AcDbDictionary
+281
+1
+0
+DICTIONARY
+5
+D
+330
+A
+100
+AcDbDictionary
+281
+1
+3
+Model
+350
+1A
+3
+Layout1
+350
+1E
+0
+DICTIONARY
+5
+E
+330
+A
+100
+AcDbDictionary
+281
+1
+3
+ByBlock
+350
+1F
+3
+ByLayer
+350
+20
+3
+Global
+350
+21
+0
+DICTIONARY
+5
+F
+330
+A
+100
+AcDbDictionary
+281
+1
+3
+Standard
+350
+2C
+0
+DICTIONARY
+5
+10
+330
+A
+100
+AcDbDictionary
+281
+1
+3
+Standard
+350
+22
+0
+DICTIONARY
+5
+11
+330
+A
+100
+AcDbDictionary
+281
+1
+0
+ACDBDICTIONARYWDFLT
+5
+12
+330
+A
+100
+AcDbDictionary
+281
+1
+3
+Normal
+350
+13
+100
+AcDbDictionaryWithDefault
+340
+13
+0
+ACDBPLACEHOLDER
+5
+13
+330
+12
+0
+DICTIONARY
+5
+14
+330
+A
+100
+AcDbDictionary
+281
+1
+0
+DICTIONARY
+5
+15
+330
+A
+100
+AcDbDictionary
+281
+1
+0
+DICTIONARY
+5
+16
+330
+A
+100
+AcDbDictionary
+281
+1
+0
+LAYOUT
+5
+1A
+330
+D
+100
+AcDbPlotSettings
+1
+
+4
+A3
+6
+
+40
+7.5
+41
+20.0
+42
+7.5
+43
+20.0
+44
+420.0
+45
+297.0
+46
+0.0
+47
+0.0
+48
+0.0
+49
+0.0
+140
+0.0
+141
+0.0
+142
+1.0
+143
+1.0
+70
+1024
+72
+1
+73
+0
+74
+5
+7
+
+75
+16
+76
+0
+77
+2
+78
+300
+147
+1.0
+148
+0.0
+149
+0.0
+100
+AcDbLayout
+1
+Model
+70
+1
+71
+0
+10
+0.0
+20
+0.0
+11
+420.0
+21
+297.0
+12
+0.0
+22
+0.0
+32
+0.0
+14
+1e+20
+24
+1e+20
+34
+1e+20
+15
+-1e+20
+25
+-1e+20
+35
+-1e+20
+146
+0.0
+13
+0.0
+23
+0.0
+33
+0.0
+16
+1.0
+26
+0.0
+36
+0.0
+17
+0.0
+27
+1.0
+37
+0.0
+76
+1
+330
+17
+0
+LAYOUT
+5
+1E
+330
+D
+100
+AcDbPlotSettings
+1
+
+4
+A3
+6
+
+40
+7.5
+41
+20.0
+42
+7.5
+43
+20.0
+44
+420.0
+45
+297.0
+46
+0.0
+47
+0.0
+48
+0.0
+49
+0.0
+140
+0.0
+141
+0.0
+142
+1.0
+143
+1.0
+70
+0
+72
+1
+73
+0
+74
+5
+7
+
+75
+16
+76
+0
+77
+2
+78
+300
+147
+1.0
+148
+0.0
+149
+0.0
+100
+AcDbLayout
+1
+Layout1
+70
+1
+71
+1
+10
+0.0
+20
+0.0
+11
+420.0
+21
+297.0
+12
+0.0
+22
+0.0
+32
+0.0
+14
+1e+20
+24
+1e+20
+34
+1e+20
+15
+-1e+20
+25
+-1e+20
+35
+-1e+20
+146
+0.0
+13
+0.0
+23
+0.0
+33
+0.0
+16
+1.0
+26
+0.0
+36
+0.0
+17
+0.0
+27
+1.0
+37
+0.0
+76
+1
+330
+1B
+0
+MATERIAL
+5
+1F
+102
+{ACAD_REACTORS
+330
+E
+102
+}
+330
+E
+100
+AcDbMaterial
+1
+ByBlock
+2
+
+70
+0
+40
+1.0
+71
+1
+41
+1.0
+91
+-1023410177
+42
+1.0
+72
+1
+3
+
+73
+1
+74
+1
+75
+1
+44
+0.5
+73
+0
+45
+1.0
+46
+1.0
+77
+1
+4
+
+78
+1
+79
+1
+170
+1
+48
+1.0
+171
+1
+6
+
+172
+1
+173
+1
+174
+1
+140
+1.0
+141
+1.0
+175
+1
+7
+
+176
+1
+177
+1
+178
+1
+143
+1.0
+179
+1
+8
+
+270
+1
+271
+1
+272
+1
+145
+1.0
+146
+1.0
+273
+1
+9
+
+274
+1
+275
+1
+276
+1
+42
+1.0
+72
+1
+3
+
+73
+1
+74
+1
+75
+1
+94
+63
+0
+MATERIAL
+5
+20
+102
+{ACAD_REACTORS
+330
+E
+102
+}
+330
+E
+100
+AcDbMaterial
+1
+ByLayer
+2
+
+70
+0
+40
+1.0
+71
+1
+41
+1.0
+91
+-1023410177
+42
+1.0
+72
+1
+3
+
+73
+1
+74
+1
+75
+1
+44
+0.5
+73
+0
+45
+1.0
+46
+1.0
+77
+1
+4
+
+78
+1
+79
+1
+170
+1
+48
+1.0
+171
+1
+6
+
+172
+1
+173
+1
+174
+1
+140
+1.0
+141
+1.0
+175
+1
+7
+
+176
+1
+177
+1
+178
+1
+143
+1.0
+179
+1
+8
+
+270
+1
+271
+1
+272
+1
+145
+1.0
+146
+1.0
+273
+1
+9
+
+274
+1
+275
+1
+276
+1
+42
+1.0
+72
+1
+3
+
+73
+1
+74
+1
+75
+1
+94
+63
+0
+MATERIAL
+5
+21
+102
+{ACAD_REACTORS
+330
+E
+102
+}
+330
+E
+100
+AcDbMaterial
+1
+Global
+2
+
+70
+0
+40
+1.0
+71
+1
+41
+1.0
+91
+-1023410177
+42
+1.0
+72
+1
+3
+
+73
+1
+74
+1
+75
+1
+44
+0.5
+73
+0
+45
+1.0
+46
+1.0
+77
+1
+4
+
+78
+1
+79
+1
+170
+1
+48
+1.0
+171
+1
+6
+
+172
+1
+173
+1
+174
+1
+140
+1.0
+141
+1.0
+175
+1
+7
+
+176
+1
+177
+1
+178
+1
+143
+1.0
+179
+1
+8
+
+270
+1
+271
+1
+272
+1
+145
+1.0
+146
+1.0
+273
+1
+9
+
+274
+1
+275
+1
+276
+1
+42
+1.0
+72
+1
+3
+
+73
+1
+74
+1
+75
+1
+94
+63
+0
+MLINESTYLE
+5
+22
+102
+{ACAD_REACTORS
+330
+10
+102
+}
+330
+10
+100
+AcDbMlineStyle
+2
+Standard
+70
+0
+3
+
+62
+256
+51
+90.0
+52
+90.0
+71
+2
+49
+0.5
+62
+256
+6
+BYLAYER
+49
+-0.5
+62
+256
+6
+BYLAYER
+0
+MLEADERSTYLE
+5
+2C
+102
+{ACAD_REACTORS
+330
+F
+102
+}
+330
+F
+100
+AcDbMLeaderStyle
+179
+2
+170
+2
+171
+1
+172
+0
+90
+2
+40
+0.0
+41
+0.0
+173
+1
+91
+-1056964608
+92
+-2
+290
+1
+42
+2.0
+291
+1
+43
+8.0
+3
+Standard
+44
+4.0
+300
+
+342
+29
+174
+1
+175
+1
+176
+0
+178
+1
+93
+-1056964608
+45
+4.0
+292
+0
+297
+0
+46
+4.0
+94
+-1056964608
+47
+1.0
+49
+1.0
+140
+1.0
+294
+1
+141
+0.0
+177
+0
+142
+1.0
+295
+0
+296
+0
+143
+3.75
+271
+0
+272
+9
+273
+9
+0
+DICTIONARY
+5
+2D
+330
+A
+100
+AcDbDictionary
+280
+1
+281
+1
+3
+CREATED_BY_EZDXF
+350
+2E
+3
+WRITTEN_BY_EZDXF
+350
+31
+0
+DICTIONARYVAR
+5
+2E
+330
+2D
+100
+DictionaryVariables
+280
+0
+1
+1.4.5 @ 2026-12-23T12:44:08.403343+00:00
+0
+DICTIONARYVAR
+5
+31
+330
+2D
+100
+DictionaryVariables
+280
+0
+1
+1.4.5 @ 2026-12-23T12:44:08.405019+00:00
+0
+ENDSEC
+0
+EOF</script>
+<script src="cad.js"></script>
+<script>
+{const $=i=>document.getElementById(i),C=CAD,{dist,geo,bb,M,xf,nid}=C,INF=1e9;
+/* ---- state ---- */
+let D={ents:[],layers:{'0':{col:7}},unit:'',name:'Yeni çizim'},undo=[],redo=[],sel=new Set(),cur='0',view={x:0,y:0,k:1},W=1,H=1,mouse={x:0,y:0},raw={x:0,y:0},snap=null,ortho=false,osnap=true,hand=false,cmd=null,last='',box=null,vi=0,measure=null,over=false,Lx=null;
+const S=p=>[(p.x-view.x)*view.k+W/2,H/2-(p.y-view.y)*view.k],U=(x,y)=>({x:(x-W/2)/view.k+view.x,y:(H/2-y)/view.k+view.y});
+const nf=(n,d=3)=>(Math.abs(n)<1e-9?0:n).toLocaleString('tr-TR',{maximumFractionDigits:d}),ed=n=>String(+(+n).toFixed(6)),num=s=>{s=String(s).trim().replace(',','.');return s===''?NaN:+s};
+const UM={mm:.001,cm:.01,m:1},fL=l=>nf(l)+(D.unit?' '+D.unit:''),fA=a=>D.unit?nf(a*UM[D.unit]**2,2)+' m²':nf(a,3)+' br²';
+const fM=l=>D.unit?nf(l*UM[D.unit],3)+' m':nf(l)+' br',rawL=l=>D.unit&&D.unit!=='m'?nf(l,2)+' '+D.unit:'',areaC=e=>e.t==='pl'&&!C.isRegion(e)?0:C.areaOf(e);
+/* messages: the last 200 stay, so a taller command area shows the history */
+let noteT=0;const busy=f=>document.body.classList.toggle('busy',!!(f||cmd||$('in').value||noteT));
+const log=t=>{const b=$('log'),p=document.createElement('p');p.textContent=t;b.append(p);while(b.children.length>200)b.firstChild.remove();b.scrollTop=p.offsetTop-b.offsetTop;clearTimeout(noteT);noteT=setTimeout(()=>{noteT=0;document.body.classList.remove('note');busy()},6000);document.body.classList.add('note');busy()};
+const tone=()=>new Set(D.ents.filter(e=>sel.has(e.id)).map(e=>e.id)),picked=()=>D.ents.filter(e=>sel.has(e.id));
+function commit(p,keep){undo.push(D);if(undo.length>80)undo.shift();redo=[];D={...D,...p};if(!keep)sel=tone();dirty();ui();save()}
+const replace=m=>commit({ents:D.ents.map(e=>m.get(e.id)||e)}),add=l=>commit({ents:[...D.ents,...l]});
+const base=()=>({id:nid(),lay:cur,col:256,z:0}),mk=(t,o)=>({...base(),t,...o}),P0=p=>({x:p.x,y:p.y,z:0,b:0});
+const mkPl=(v,closed)=>mk('pl',{v:v.map(q=>({b:0,z:0,...q})),closed,w:0}),mkLn=(a,b)=>mk('line',{v:[P0(a),P0(b)]});
+/* ---- autosave in this browser ---- */
+let idb=null,sv=0;const DB=new Promise(r=>{try{const q=indexedDB.open('cizim-masasi',1);q.onupgradeneeded=()=>q.result.createObjectStore('d');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch{r(null)}});
+function save(){clearTimeout(sv);sv=setTimeout(async()=>{sv=0;const d=await DB;try{d&&d.transaction('d','readwrite').objectStore('d').put({D,cur},'son')}catch{}},250)}
+const load=async()=>{const d=await DB;return d&&new Promise(r=>{try{const q=d.transaction('d').objectStore('d').get('son');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch{r(null)}})};
+/* ---- drawing ---- */
+const cb=$('base'),ct=$('top'),g=cb.getContext('2d'),o=ct.getContext('2d');let raf=0,full=true;
+const dirty=()=>{full=true;req()},req=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(full){full=false;paint()}overlay()})};
+const colour=e=>{const l=D.layers[e.lay]||{col:7},c=e.rgb||(e.col===256||e.col==null?l.rgb||C.ACI[l.col]:C.ACI[e.col||7]);return c==='#ffffff'||c==='#000'||c==='#000000'?'#f0f3f5':c==='#0000ff'?'#4a6cff':c};
+const shown=l=>!(l&&(l.off||l.frz)),vc=new WeakMap();
+/* a block is hidden by its own layer only when that is frozen; otherwise each part follows its own layer */
+const vis=e=>{const l=D.layers[e.lay];if(!e.kids)return shown(l);if(l&&l.frz)return false;const c=vc.get(e);if(c&&c.L===D.layers)return c.v;const v=e.kids.some(k=>shown(D.layers[k.lay]));vc.set(e,{L:D.layers,v});return v},locked=e=>(D.layers[e.lay]||{}).lock;
+function trace(c,e){switch(e.t){
+ case'line':case'pl':{const v=e.v,n=v.length;let[x,y]=S(v[0]);c.moveTo(x,y);for(let i=0;i<(e.closed?n:n-1);i++){const p=v[i],q=v[(i+1)%n];if(p.b&&dist(p,q)>1e-12){const a=C.bulgeArc(p,q,p.b),[X,Y]=S(a);c.arc(X,Y,a.r*view.k,-a.a0,-a.a0-a.th,a.th>0)}else{[x,y]=S(q);c.lineTo(x,y)}}if(e.closed)c.closePath();break}
+ case'circle':{const[x,y]=S(e);c.moveTo(x+e.r*view.k,y);c.arc(x,y,e.r*view.k,0,C.TAU);break}
+ case'arc':{const[x,y]=S(e);c.moveTo(x+e.r*view.k*Math.cos(e.a0),y-e.r*view.k*Math.sin(e.a0));c.arc(x,y,e.r*view.k,-e.a0,-e.a0-C.sweep(e),true);break}
+ case'hatch':for(const l of e.loops){l.forEach((q,i)=>{const[x,y]=S(q);i?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()}break;
+ case'point':{const[x,y]=S(e);c.moveTo(x-3,y);c.lineTo(x+3,y);c.moveTo(x,y-3);c.lineTo(x,y+3)}}}
+const wrapC=new WeakMap();
+function lines(e){let r=wrapC.get(e);if(r)return r;r=[];g.font='100px Inter,Arial,sans-serif';const mx=e.ww?e.ww/e.h*72:0;for(const l of e.s.split('\n')){if(!mx||g.measureText(l).width<=mx){r.push(l);continue}let a='';for(const w of l.split(' ')){if(a&&g.measureText(a+' '+w).width>mx){r.push(a);a=w}else a=a?a+' '+w:w}r.push(a)}wrapC.set(e,r);return r}
+function text(c,e){const h=e.h*view.k;if(h<2||h>4000)return;const L=lines(e),[x,y]=S(e);c.save();c.translate(x,y);c.rotate(-e.rot);if(e.wf&&e.wf!==1)c.scale(e.wf,1);c.font=h/.72+'px Inter,Arial,sans-serif';c.textAlign=['left','center','right'][e.ha];const T=h+(L.length-1)*h*1.6,y0=e.va===3?h:e.va===2?h-T/2:h-T;L.forEach((s,i)=>c.fillText(s,0,y0+i*h*1.6));c.restore()}
+function draw(c,e,col,ghost){if(e.kids){const q=bb(e);if(q[2]<Lx[0]||q[0]>Lx[2]||q[3]<Lx[1]||q[1]>Lx[3])return;for(const k of e.kids)if(ghost||vis(k))draw(c,k,col,ghost);return}
+ const b=bb(e),k=view.k;if(b[2]<Lx[0]||b[0]>Lx[2]||b[3]<Lx[1]||b[1]>Lx[3])return;const cc=col||colour(e);
+ if(e.t==='text'){c.fillStyle=cc;text(c,e);return}
+ if((b[2]-b[0])*k<.7&&(b[3]-b[1])*k<.7&&e.t!=='point'){const[x,y]=S({x:b[0],y:b[1]});c.fillStyle=cc;c.fillRect(x,y,1,1);return}
+ c.beginPath();trace(c,e);if(e.t==='hatch'){c.fillStyle=cc;c.globalAlpha=e.solid?.45:.16;c.fill('evenodd');c.globalAlpha=1;if(!col)return}
+ c.strokeStyle=cc;const w=e.w*k;if(w>1.5&&!ghost){const lw=c.lineWidth;c.lineWidth=w;c.stroke();c.lineWidth=lw}else c.stroke()}
+function limits(){const a=U(0,H),b=U(W,0);Lx=[a.x,a.y,b.x,b.y]}
+const prep=c=>{const d=devicePixelRatio||1;c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,W,H)};
+function paint(){limits();prep(g);g.lineWidth=1.15;
+ const st=10**Math.ceil(Math.log10(26/view.k)),x0=Math.ceil(Lx[0]/st),x1=Lx[2]/st,y0=Math.ceil(Lx[1]/st),y1=Lx[3]/st;for(let i=x0;i<=x1;i++){const x=S({x:i*st,y:0})[0];g.fillStyle=i%10?'#23272b':'#2f353a';g.fillRect(x,0,1,H)}for(let i=y0;i<=y1;i++){const y=S({x:0,y:i*st})[1];g.fillStyle=i%10?'#23272b':'#2f353a';g.fillRect(0,y,W,1)}
+ for(const e of D.ents)if(vis(e))draw(g,e)}
+const HL='#5cb3ff';
+/* round magnifier: the same drawing, 6x, around the locked point */
+function lens(){const m=mouse,V=view,L0=Lx,R=W<520?52:78,[px,py]=S(m),left=px>W-R*2-60&&py<R*2+60,cx=left?R+12:W-R-12,cy=R+12;
+ o.save();o.beginPath();o.arc(cx,cy,R,0,7);o.fillStyle='#0e1012';o.fill();o.clip();o.translate(cx-W/2,cy-H/2);view={x:m.x,y:m.y,k:V.k*6};const q=R/view.k;Lx=[m.x-q,m.y-q,m.x+q,m.y+q];
+ try{o.lineWidth=1.3;for(const e of D.ents)if(vis(e))draw(o,e);const r=cmd&&cmd.r;if(r&&r.prev){o.setLineDash([6,4]);for(const e of(r.prev(m)||[]).slice(0,200))draw(o,e,'#fff',true);o.setLineDash([])}
+  o.lineWidth=2;cands.forEach((c,i)=>{const[x,y]=S(c),a=i===tab%cands.length;o.strokeStyle=a?'#ffd23f':'#ffd23f77';const z=a?7:4;o.strokeRect(x-z,y-z,z*2,z*2)});if(!snap){const[x,y]=S(m);o.strokeStyle='#e4e9ec';o.lineWidth=1;o.beginPath();o.moveTo(x-10,y);o.lineTo(x+10,y);o.moveTo(x,y-10);o.lineTo(x,y+10);o.stroke()}}
+ finally{view=V;Lx=L0;o.restore()}
+ o.setLineDash([]);o.strokeStyle='#c4ccd2';o.lineWidth=1.5;o.beginPath();o.arc(cx,cy,R,0,7);o.stroke()}
+const gripable=P=>!cmd&&P.length<=20?P.filter(e=>e.v&&e.v.length<800&&vis(e)&&!locked(e)):[];
+const midOf=(e,i)=>{const a=e.v[i],b=e.v[(i+1)%e.v.length];if(a.b&&dist(a,b)>1e-12){const c=C.bulgeArc(a,b,a.b),w=c.a0+c.th/2;return{x:c.x+c.r*Math.cos(w),y:c.y+c.r*Math.sin(w)}}return{x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
+function gripAt(x,y,tol=11){let b=null,m=tol;for(const e of gripable(picked())){e.v.forEach((q,i)=>{const[a,c]=S(q),d=Math.hypot(a-x,c-y);if(d<m){m=d;b={e,i}}});if(b)continue;const n=e.v.length;for(let i=0;i<(e.closed?n:n-1);i++){const[a,c]=S(e.v[i]),[u,w]=S(e.v[(i+1)%n]);if(Math.hypot(a-u,c-w)<44)continue;const[p,q]=S(midOf(e,i)),d=Math.hypot(p-x,q-y);if(d<Math.min(m,9)){m=d;b={e,i,mid:1}}}}return b}
+let hot=null;
+function overlay(){if(!Lx)limits();prep(o);o.lineWidth=2.4;const P=picked();for(const e of P.length>4000?P.slice(0,4000):P)if(vis(e))draw(o,e,HL,true);
+ if(measure&&measure.p){o.beginPath();for(const e of measure.p)trace(o,e);o.fillStyle='#ff5a4c40';o.fill('evenodd');o.strokeStyle='#ff5a4c';o.lineWidth=2;o.stroke()}
+ for(const e of gripable(P)){const n=e.v.length;o.lineWidth=1;o.strokeStyle='#fff';for(let i=0;i<(e.closed?n:n-1);i++){const[a,b]=S(e.v[i]),[c,d]=S(e.v[(i+1)%n]);if(Math.hypot(a-c,b-d)<44)continue;const[x,y]=S(midOf(e,i)),h=hot&&hot.mid&&hot.e===e&&hot.i===i;o.fillStyle=h?'#ffd23f':HL;o.beginPath();o.arc(x,y,h?6:4,0,7);o.fill();o.stroke()}
+  e.v.forEach((q,i)=>{const[x,y]=S(q),h=hot&&!hot.mid&&hot.e===e&&hot.i===i,z=h?6:4;o.fillStyle=h?'#ffd23f':P.length===1&&i===vi?'#ff5a4c':HL;o.fillRect(x-z,y-z,z*2,z*2);o.strokeRect(x-z,y-z,z*2,z*2)})}
+ const r=cmd&&cmd.r,m=mouse;o.lineWidth=1.3;
+ if(r&&r.prev&&over){o.setLineDash([6,4]);for(const e of(r.prev(m)||[]).slice(0,700))draw(o,e,'#fff',true);o.setLineDash([])}
+ if(r&&r.from&&over){const[a,b]=S(r.from),[x,y]=S(m);o.strokeStyle='#ffffff88';o.setLineDash([3,4]);o.beginPath();o.moveTo(a,b);o.lineTo(x,y);o.stroke();o.setLineDash([]);const t=nf(dist(r.from,m))+'  ∠'+nf(C.norm(Math.atan2(m.y-r.from.y,m.x-r.from.x))*180/Math.PI,1)+'°'+(r.tip?'   '+r.tip(m):'');o.font='13px Inter,sans-serif';const w=o.measureText(t).width,X=Math.min(x+14,W-w-14),Y=Math.min(y+16,H-26);o.fillStyle='#000c';o.fillRect(X,Y,w+12,22);o.fillStyle='#fff';o.textAlign='left';o.fillText(t,X+6,Y+15)}
+ if(box){const[a,b,c,d]=box;o.fillStyle=c<a?'#3fbf7f26':'#5cb3ff26';o.strokeStyle=c<a?'#3fbf7f':HL;if(c<a)o.setLineDash([5,4]);o.fillRect(a,b,c-a,d-b);o.strokeRect(a,b,c-a,d-b);o.setLineDash([])}
+ if(over&&snap&&snap.e&&!snap.e.kids){o.lineWidth=2;draw(o,snap.e,'#ffd23f99',true)}
+ if(over&&r&&r.k!=='sel'&&osnap&&on.has('Büyüteç'))lens();
+ if(over&&!hand){let[x,y]=S(snap?m:raw);if(!snap&&r&&r.from&&ortho){const[a,b]=S(m);o.fillStyle='#ffd23f';o.beginPath();o.arc(a,b,3.5,0,7);o.fill()}o.strokeStyle='#e4e9ec';o.lineWidth=1;o.beginPath();o.moveTo(x-24,y);o.lineTo(x+24,y);o.moveTo(x,y-24);o.lineTo(x,y+24);o.stroke();if(!r||r.k==='sel')o.strokeRect(x-4,y-4,8,8);
+  if(snap){o.strokeStyle='#ffd23f';o.lineWidth=2;o.beginPath();if(snap.t==='Orta'){o.moveTo(x,y-7);o.lineTo(x+7,y+6);o.lineTo(x-7,y+6);o.closePath()}else if(snap.t==='Merkez')o.arc(x,y,7,0,7);else if(snap.t==='Kesişim'){o.moveTo(x-6,y-6);o.lineTo(x+6,y+6);o.moveTo(x+6,y-6);o.lineTo(x-6,y+6)}else if(snap.t==='Çeyrek'){o.moveTo(x,y-8);o.lineTo(x+8,y);o.lineTo(x,y+8);o.lineTo(x-8,y);o.closePath()}else if(snap.t==='Dik'){o.moveTo(x-7,y-7);o.lineTo(x-7,y+7);o.lineTo(x+7,y+7);o.moveTo(x-7,y);o.lineTo(x,y);o.lineTo(x,y+7)}else if(snap.t==='En yakın'){o.moveTo(x-6,y-7);o.lineTo(x+6,y-7);o.lineTo(x-6,y+7);o.lineTo(x+6,y+7);o.closePath()}else o.rect(x-7,y-7,14,14);o.stroke();o.font='13px Inter,sans-serif';o.textAlign='left';const q=snap.t+(cands.length>1?'  '+(tab%cands.length+1)+'/'+cands.length+' · Tab':''),w=o.measureText(q).width,X=Math.min(x+11,W-w-8);o.fillStyle='#000c';o.fillRect(X-4,y-25,w+8,19);o.fillStyle='#ffd23f';o.fillText(q,X,y-11)}}}
+function fit(list){const b=C.extents((list||D.ents).filter(vis));if(b){view.x=(b[0]+b[2])/2;view.y=(b[1]+b[3])/2;view.k=Math.min(W/Math.max(b[2]-b[0],1e-6),H/Math.max(b[3]-b[1],1e-6))*.88;if(!isFinite(view.k)||view.k>1e7)view.k=1}dirty()}
+const ro=new ResizeObserver(()=>{const r=$('stage').getBoundingClientRect(),d=devicePixelRatio||1,first=W===1,w0=W,h0=H;W=r.width||1;H=r.height||1;if(!first){view.x+=(W-w0)/2/view.k;view.y-=(H-h0)/2/view.k}for(const c of[cb,ct]){c.width=W*d;c.height=H*d}Lx=null;if(first){if(!kept)fit()}else{full=false;paint();overlay()}});ro.observe($('stage'));
+/* ---- picking and snapping ---- */
+function segD(p,x,y,cl){let m=INF;const n=p.length;if(n===2)return Math.hypot(p[0]-x,p[1]-y);for(let i=0;i<(cl?n:n-2);i+=2){const j=(i+2)%n,dx=p[j]-p[i],dy=p[j+1]-p[i+1],l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((x-p[i])*dx+(y-p[i+1])*dy)/l)):0;m=Math.min(m,Math.hypot(p[i]+t*dx-x,p[i+1]+t*dy-y))}return m}
+const nearB=(b,p,t)=>p.x>=b[0]-t&&p.x<=b[2]+t&&p.y>=b[1]-t&&p.y<=b[3]+t;
+function dTo(e,p,t){if(!vis(e)||!nearB(bb(e),p,t))return INF;if(e.kids)return e.kids.reduce((m,k)=>Math.min(m,dTo(k,p,t)),INF);if(e.t==='text')return C.inside(geo(e)[0].p,p.x,p.y)?t*.9:INF;return Math.min(...geo(e).map(q=>segD(q.p,p.x,p.y,q.c)))}
+function pick(p){const t=8/view.k;let b=null,m=t;for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i],d=dTo(e,p,t);if(d<m){m=d;b=e}}
+ if(!b)for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i];if(e.t==='hatch'&&vis(e)&&nearB(bb(e),p,0)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2)return e}return b}
+function region(p){let b=null,m=1/0;const f=e=>{if(!vis(e)||!nearB(bb(e),p,0))return;if(e.kids){e.kids.forEach(f);return}if(C.isRegion(e)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2){const a=C.areaOf(e);if(a<m){m=a;b=e}}};D.ents.forEach(f);return b}
+const SN=[['Köşe','M5 5h14v14H5z','Çizgi ve polyline uçları'],['Orta','M12 5l8 14H4z','Kenarın ortası'],['Kesişim','M5 5l14 14M19 5 5 19','İki çizginin kesiştiği yer'],['Merkez','M12 4a8 8 0 1 0 .01 0z','Daire ve yay merkezi'],['Çeyrek','M12 3l9 9-9 9-9-9z','Dairenin 0/90/180/270° noktaları'],['Dik','M5 4v15h15M5 12h7v7','Önceki noktadan çizgiye dik'],['En yakın','M5 5h14L5 19h14z','Çizginin üstünde herhangi bir yer'],['Büyüteç','M10 4a6 6 0 1 0 .01 0zM14.500 14.500 20 20','Nokta seçerken köşede büyütülmüş görüntü']];
+let on=new Set(['Köşe','Orta','Kesişim','Merkez','Büyüteç']);try{const v=JSON.parse(localStorage.getItem('yakala2'));if(Array.isArray(v))on=new Set(v)}catch{}
+/* Everything in reach is scored in pixels: corners of free-standing objects beat ends inside blocks (stone joints),
+   which win only when pointed at closely; while picking a base point the selected objects come first. Tab steps through the list. */
+let cands=[],tab=0,tabAt=null;const TW={Köşe:1,Kesişim:1.3,Merkez:1.5,Orta:1.6,Çeyrek:1.6,Dik:1.6,'En yakın':1};
+function snapTo(p,extra,from,skip,own){const t=14/view.k,k=view.k;let host=null,grp=false,mine=false;const L=[],segs=[],T=(q,n)=>{if(!on.has(n))return;const d=dist(q,p);if(d<t)L.push({x:q.x,y:q.y,t:n,e:host,s:(d*k*TW[n]+(grp?9:0))*(mine?.35:1)})};
+ const f=e=>{if(!vis(e)||e.t==='text'||e.t==='hatch'||skip&&e.id===skip)return;if(!nearB(bb(e),p,t))return;if(e.kids){e.kids.forEach(f);return}
+  if(e.v){const n=e.v.length;for(let i=0;i<n;i++){const a=e.v[i],b=e.v[(i+1)%n];T(a,'Köşe');if(i===n-1&&!e.closed)break;if(n>3000)continue;if(a.b){if(dist(a,b)<1e-12)continue;const c=C.bulgeArc(a,b,a.b),w=c.a0+c.th/2;T({x:c.x+c.r*Math.cos(w),y:c.y+c.r*Math.sin(w)},'Orta');T(c,'Merkez')}else T({x:(a.x+b.x)/2,y:(a.y+b.y)/2},'Orta')}}
+  if(e.r){T(e,'Merkez');if(e.t==='arc')for(const a of[e.a0,e.a1])T({x:e.x+e.r*Math.cos(a),y:e.y+e.r*Math.sin(a)},'Köşe');else for(let i=0;i<4;i++)T({x:e.x+e.r*[1,0,-1,0][i],y:e.y+e.r*[0,1,0,-1][i]},'Çeyrek')}
+  if(e.t==='point')T(e,'Köşe');
+  if(segs.length<60)for(const q of geo(e)){const a=q.p,n=a.length;for(let i=0;i<(q.c?n:n-2)&&segs.length<60;i+=2){const j=(i+2)%n;if(Math.min(a[i],a[j])<=p.x+t&&Math.max(a[i],a[j])>=p.x-t&&Math.min(a[i+1],a[j+1])<=p.y+t&&Math.max(a[i+1],a[j+1])>=p.y-t&&segD([a[i],a[i+1],a[j],a[j+1]],p.x,p.y)<t)segs.push([a[i],a[i+1],a[j],a[j+1]])}}};
+ const go=e=>{host=e;grp=!!e.kids;mine=!!own&&sel.has(e.id);f(e)};for(const e of D.ents)if(!e.kids)go(e);const ns=segs.length;for(const e of D.ents)if(e.kids)go(e);host=null;grp=mine=false;(extra||[]).forEach(q=>T(q,'Köşe'));
+ if(on.has('Kesişim'))for(let i=0;i<segs.length;i++)for(let j=0;j<i;j++){grp=i>=ns;const[a,b,c,d]=segs[i],[x,y,z,w]=segs[j],q=(c-a)*(w-y)-(d-b)*(z-x);if(Math.abs(q)<1e-14)continue;const s=((x-a)*(w-y)-(y-b)*(z-x))/q,r=((x-a)*(d-b)-(y-b)*(c-a))/q;if(s>=-1e-9&&s<=1+1e-9&&r>=-1e-9&&r<=1+1e-9)T({x:a+s*(c-a),y:b+s*(d-b)},'Kesişim')}
+ const foot=([a,b,c,d],q)=>{const l=(c-a)**2+(d-b)**2,k=l?((q.x-a)*(c-a)+(q.y-b)*(d-b))/l:0;return k<-1e-9||k>1+1e-9?null:{x:a+k*(c-a),y:b+k*(d-b)}};
+ grp=false;if(from&&on.has('Dik'))for(const g of segs){const q=foot(g,from);if(q&&dist(q,from)>1e-9)T(q,'Dik')}
+ if(!L.length&&on.has('En yakın'))for(const g of segs){const q=foot(g,p);if(q)T(q,'En yakın')}
+ L.sort((a,b)=>a.s-b.s);const u=[];for(const q of L)if(u.length<12&&!u.some(w=>dist(w,q)<1e-7*(1+Math.abs(q.x))+.02/k))u.push(q);return u}
+function track(x,y){raw=U(x,y);mouse=raw;snap=null;cands=[];const r=cmd&&cmd.r;if(r&&r.k!=='sel'){const N=q=>snapTo(q,r.pts,r.from,r.skip,r.own);if(tabAt&&Math.hypot(tabAt[0]-x,tabAt[1]-y)>5){tab=0;tabAt=null}cands=osnap?N(raw):[];if(!cands.length){if(ortho&&r.from){const a=Math.abs(raw.x-r.from.x)>Math.abs(raw.y-r.from.y);mouse=a?{x:raw.x,y:r.from.y}:{x:r.from.x,y:raw.y};if(osnap)cands=N(mouse)}}if(cands.length){snap=cands[tab%cands.length];mouse={x:snap.x,y:snap.y}}}}
+function boxSel(b){const p=U(Math.min(b[0],b[2]),Math.max(b[1],b[3])),q=U(Math.max(b[0],b[2]),Math.min(b[1],b[3])),R=[p.x,p.y,q.x,q.y],cross=b[2]<b[0],rp=[p.x,p.y,q.x,p.y,q.x,q.y,p.x,q.y];
+ const hitS=(a,b,c,d)=>{let t0=0,t1=1;for(const[P,Q]of[[a-c,a-R[0]],[c-a,R[2]-a],[b-d,b-R[1]],[d-b,R[3]-b]]){if(!P){if(Q<0)return false}else{const r=Q/P;if(P<0){if(r>t1)return false;if(r>t0)t0=r}else{if(r<t0)return false;if(r<t1)t1=r}}}return true};
+ const test=e=>{const c=bb(e);if(c[0]>=R[0]&&c[1]>=R[1]&&c[2]<=R[2]&&c[3]<=R[3])return true;if(!cross||c[2]<R[0]||c[0]>R[2]||c[3]<R[1]||c[1]>R[3])return false;if(e.kids)return e.kids.some(test);return geo(e).some(({p,c})=>{for(let i=0;i<(c?p.length:p.length-2);i+=2){const j=(i+2)%p.length;if(hitS(p[i],p[i+1],p[j],p[j+1]))return true}return false})};
+ return D.ents.filter(e=>vis(e)&&!locked(e)&&test(e))}
+/* ---- commands: generators that yield what they need next ---- */
+const pt=(m,x={})=>({k:'pt',m,...x});
+function*getSel(m='Nesneleri seç, bitince Enter'){if(!sel.size)while((yield{k:'sel',m})!==null);const p=picked().filter(e=>!locked(e));if(!p.length)log('Nesne seçilmedi.');return p}
+const apply=(l,m)=>l.map(e=>xf(e,m)),ids=l=>new Map(l.map(e=>[e.id,e]));
+const sim={v:false};let isoCur=null;
+const leafAt=p=>{const e=pick(p);if(!e||!e.kids)return e;const t=8/view.k;let m=INF,b=null;for(const k of e.kids){const d=dTo(k,p,t);if(d<m){m=d;b=k}}return b||e};
+function*similar(L,R){const l=yield*getSel('Benzerini seç: örnek nesneye tıkla, sonra Enter');if(!l.length)return;const key=e=>[e.t,e.nm||'',L?e.lay:'',e.t==='grp'?e.name:'',R?colour(e):''].join('|'),K=new Set(l.map(key)),inV=e=>{const b=bb(e);return b[0]>=Lx[0]&&b[1]>=Lx[1]&&b[2]<=Lx[2]&&b[3]<=Lx[3]},q=D.ents.filter(e=>vis(e)&&!locked(e)&&K.has(key(e))&&(!sim.v||inV(e)));
+ sel=new Set([...l,...q].map(e=>e.id));vi=0;log(sel.size+' benzer nesne seçildi ('+(sim.v?'sadece ekranda tamamı görünenler':'bütün çizimde')+', aynı '+(L&&R?'katman ve renk':R?'renk, katmanı fark etmez':'katman')+').')}
+const CMD={
+*LINE(){let a=null,first=null;const made=[];while(true){const n=made.length;if(!a){a=yield pt('Line: ilk nokta');if(!a||a.x==null)return;first=a;continue}
+ const b=yield pt('Sonraki nokta',{from:a,opts:[...(n>1?[['C','Kapat']]:[]),['U','Geri al']],prev:m=>[mkLn(a,m)]});if(b===null)return;if(b==='U'){if(n){a=made.pop();docUndo()}else a=null;continue}if(b==='C'&&n>1){add([mkLn(a,first)]);return}if(typeof b!=='object'||dist(a,b)<1e-12)continue;add([mkLn(a,b)]);made.push(a);a=b}},
+*PLINE(){const v=[];let p;while(true){const n=v.length;if(!n){p=yield pt('Polyline: ilk nokta');if(!p||p.x==null)return;v.push(p);continue}p=yield pt('Sonraki nokta',{from:v[n-1],pts:v,tip:m=>n>1?'Toplam '+fM(C.lenOf({v:[...v,m]})):'',opts:[...(n>2?[['C','Kapat']]:[]),['U','Geri al']],prev:m=>[mkPl([...v,m],false)]});if(p===null)break;if(p==='U'){v.pop();continue}if(p==='C'&&n>2){fin(v,true);return}if(typeof p!=='object')continue;if(n>2&&dist(p,v[0])<1e-9){fin(v,true);return}if(dist(p,v[n-1])>1e-12)v.push(p)}if(v.length>1)fin(v,false)},
+*RECTANG(){const a=yield pt('Dikdörtgen: ilk köşe');if(!a||a.x==null)return;const R=b=>mkPl([a,{x:b.x,y:a.y},b,{x:a.x,y:b.y}],true),b=yield pt('Karşı köşe (örn. @500,300)',{prev:m=>[R(m)],noOrtho:1});if(b&&b.x!=null)fin(R(b).v,true)},
+*MOVE(){const l=yield*getSel();if(!l.length)return;const a=yield pt('Move: taban noktası',{own:1});if(!a||a.x==null)return;const b=yield pt('Yeni yer',{from:a,prev:m=>apply(l.slice(0,700),M.move(m.x-a.x,m.y-a.y))});if(b&&b.x!=null){replace(ids(apply(l,M.move(b.x-a.x,b.y-a.y))));log(l.length+' nesne taşındı.')}},
+*COPY(){const l=yield*getSel();if(!l.length)return;const a=yield pt('Copy: taban noktası',{own:1});if(!a||a.x==null)return;let n=0;while(true){const b=yield pt('Kopyanın yeri, bitince Enter',{from:a,prev:m=>apply(l.slice(0,700),M.move(m.x-a.x,m.y-a.y))});if(!b||b.x==null)break;add(apply(l,M.move(b.x-a.x,b.y-a.y)).map(e=>({...e,id:nid()})));n++}log(n+' kopya eklendi.')},
+*ROTATE(){const l=yield*getSel();if(!l.length)return;const a=yield pt('Rotate: taban noktası',{own:1});if(!a||a.x==null)return;const A=m=>Math.atan2(m.y-a.y,m.x-a.x),b=yield{k:'num',m:'Açı (derece)',from:a,prev:m=>apply(l.slice(0,700),M.rot(a,A(m)))};if(b==null||b==='')return;const t=typeof b==='number'?b*Math.PI/180:A(b);replace(ids(apply(l,M.rot(a,t))));log(nf(t*180/Math.PI,2)+'° döndürüldü.')},
+*SCALE(){const l=yield*getSel();if(!l.length)return;const a=yield pt('Scale: taban noktası',{own:1});if(!a||a.x==null)return;let k=yield{k:'num',m:'Ölçek katsayısı (örn. 2 veya 0.5)',from:a,opts:[['R','Referans']],prev:m=>apply(l.slice(0,700),M.scale(a,Math.max(1e-9,dist(a,m))))};
+ if(k==='R'){let r=yield{k:'num',m:'Şu anki uzunluk: yaz ya da iki nokta tıkla'};if(r&&r.x!=null){const p=r,q=yield pt('İkinci nokta',{from:p});if(!q||q.x==null)return;r=dist(p,q)}if(!(r>0)){log('Referans uzunluk 0’dan büyük olmalı.');return}const n=yield{k:'num',m:'Olması gereken uzunluk (şimdi '+nf(r)+')',from:a,prev:m=>apply(l.slice(0,700),M.scale(a,Math.max(1e-9,dist(a,m)/r)))};if(n==null)return;k=(typeof n==='number'?n:dist(a,n))/r}
+ else if(k&&k.x!=null)k=dist(a,k);if(!(k>0)||!isFinite(k)){if(k!==null)log('Katsayı 0’dan büyük olmalı.');return}replace(ids(apply(l,M.scale(a,k))));log(nf(k,6)+' katsayısıyla ölçeklendi; alan '+nf(k*k,6)+' katına çıktı.')},
+*ERASE(){const l=yield*getSel();if(!l.length)return;const s=new Set(l.map(e=>e.id));sel=new Set;commit({ents:D.ents.filter(e=>!s.has(e.id))});log(l.length+' nesne silindi. Geri almak için Ctrl+Z.')},
+*JOIN(){const l=(yield*getSel('Birleştirilecek line/polyline’ları seç, bitince Enter')).filter(e=>e.t==='line'||e.t==='arc'||e.t==='pl'&&!e.closed);if(l.length<1){log('Birleştirilecek açık çizgi yok.');return}const r=C.join(l),s=new Set(l.map(e=>e.id));sel=new Set(r.map(e=>e.id));commit({ents:[...D.ents.filter(e=>!s.has(e.id)),...r]});const c=r.filter(e=>e.closed).length;log(l.length+' parça → '+r.length+' nesne'+(c?', '+c+' tanesi kapalı polyline.':'. Kapalı alan oluşmadı, uçlar birbirine değmiyor olabilir.'))},
+*EXPLODE(){const l=yield*getSel();if(!l.length)return;const s=new Set(l.map(e=>e.id)),r=l.flatMap(C.explode);sel=new Set(r.map(e=>e.id));commit({ents:[...D.ents.filter(e=>!s.has(e.id)),...r]});log(l.length+' nesne '+r.length+' parçaya ayrıldı.')},
+*AREA(){measure=null;const v=[];let list=[];while(true){const n=v.length,p=yield pt(n?'Sonraki köşe, bitince Enter':list.length?'Eklemek için başka alanın içine tıkla, bitince Enter':'Alan: kapalı şeklin içine tıkla',{k:n?'pt':list.mode==='pt'?'pt':'sel',raw:1,from:n?v[n-1]:null,pts:v,opts:n||list.length?[['U','Geri al']]:[[list.mode==='pt'?'O':'P',list.mode==='pt'?'İçine tıkla':'Köşe köşe']],prev:m=>n>1?[mkPl([...v,m],true)]:[]});
+  if(p===null)break;if(p==='P'){list.mode='pt';continue}if(p==='O'){list.mode='';continue}if(p==='U'){v.length?v.pop():list.pop();show();continue}if(typeof p!=='object')continue;
+  if(list.mode==='pt'){v.push(p);show()}else{const h=pick(p),e=h&&C.areaOf(h)&&!h.kids?h:region(p);if(!e){log('Burada kapalı şekil yok. Çizgiler ayrıysa Join ile birleştir ya da “Köşe köşe” ölç.');continue}const at=list.findIndex(q=>q===e);at>=0?list.splice(at,1):list.push(e);show()}}
+ function show(){if(list.mode==='pt'){measure=v.length>2?{p:[mkPl(v,true)],a:Math.abs(C.areaV(v,true)),l:C.lenOf({v,closed:true}),n:1}:null}else measure=list.length?{p:[...list],a:list.reduce((s,e)=>s+C.areaOf(e),0),l:list.reduce((s,e)=>s+(e.t==='hatch'?0:C.lenOf(e)),0),n:list.length}:null;ui()}
+ if(measure)log('Alan: '+fA(measure.a)+' · çevre: '+fM(measure.l))},
+*LAYOFF(){const off=a=>{const L={...D.layers};for(const n of a)L[n]={...(L[n]||{col:7}),off:true};commit({layers:L},1);sel=new Set(picked().filter(vis).map(e=>e.id));ui();const c=a.includes(cur);log('Kapatıldı: '+a.join(', ')+'.'+(c?' Bu aktif katman; yeni çizdiklerin görünmez, sağdan başka katman seç.':'')+' Geri açmak için Layon.')};
+ if(sel.size){off([...new Set(picked().flatMap(e=>e.kids?e.kids.map(k=>k.lay):[e.lay]))]);return}
+ let n=0;while(true){const p=yield{k:'sel',raw:1,m:'Layoff: kapatılacak katmandan bir nesneye tıkla, bitince Enter',opts:n?[['U','Geri al']]:[]};if(p===null)return;if(p==='U'){if(n){docUndo();n--}continue}if(typeof p!=='object')continue;
+  const e=leafAt(p);if(!e){log('Burada nesne yok, çizginin üstüne tıkla.');continue}off([e.lay]);n++}},
+*LAYISO(){let keep=[];if(sel.size)keep=[...new Set(picked().flatMap(e=>e.kids?e.kids.map(k=>k.lay):[e.lay]))];
+ else while(true){const p=yield{k:'sel',raw:1,m:'Layiso: açık kalacak katmandan nesnelere tıkla, bitince Enter',opts:keep.length?[['U','Geri al']]:[]};if(p===null)break;if(p==='U'){keep.pop();log('Açık kalacak: '+(keep.join(', ')||'–'));continue}if(typeof p!=='object')continue;const e=leafAt(p);if(!e){log('Burada nesne yok, çizginin üstüne tıkla.');continue}if(!keep.includes(e.lay))keep.push(e.lay);log('Açık kalacak: '+keep.join(', ')+'. Başka katman için tıkla, bitince Enter.')}
+ keep=keep.filter(n=>shown(D.layers[n]));if(!keep.length){log('Katman seçilmedi.');return}
+ const L={...D.layers};let n=0;for(const[k,l]of Object.entries(L))if(!keep.includes(k)&&shown(l)){L[k]={...l,off:true,iso:true};n++}if(!n){log('Gizlenecek başka katman yok.');return}
+ if(!keep.includes(cur)){isoCur=cur;cur=keep[0]}sel=new Set;commit({layers:L},1);log('Sadece şunlar açık: '+keep.join(', ')+'. '+n+' katman gizlendi, aktif katman “'+cur+'”. Geri dönmek için Layuniso.')},
+*LAYUNISO(){const a=Object.entries(D.layers).filter(([,l])=>l.iso);if(!a.length){log('Layiso ile gizlenmiş katman yok.');return}const L={...D.layers};for(const[n,{off,iso,...l}]of a)L[n]=l;if(isoCur&&L[isoCur])cur=isoCur;isoCur=null;commit({layers:L},1);log(a.length+' katman geri açıldı.')},
+*LAYON(){const all=Object.entries(D.layers),a=all.filter(([,l])=>!shown(l)&&!l.org),h=all.filter(([,l])=>!shown(l)&&l.org).length,T=h?' Dosyada baştan gizli olan '+h+' katman gizli bırakıldı; gerekirse sağdaki listeden aç.':'';if(!a.length){log('Senin kapattığın katman yok.'+T);return}const L={...D.layers};for(const[n,{off,frz,iso,...l}]of a)L[n]=l;commit({layers:L},1);log(a.length+' katman açıldı.'+T)},
+*SELECTSIMILAR(){yield*similar(1,0)},*SELECTCOLOR(){yield*similar(0,1)},*SELECTBOTH(){yield*similar(1,1)},
+*DIST(){const a=yield pt('Mesafe: ilk nokta');if(!a||a.x==null)return;const b=yield pt('İkinci nokta',{from:a});if(b&&b.x!=null){measure={d:dist(a,b),dx:b.x-a.x,dy:b.y-a.y,p:[mkLn(a,b)]};ui();log('Mesafe: '+fM(measure.d))}},
+*GRIP(e,i,mid){const n=e.v.length,j=(i+1)%n,from=mid?midOf(e,i):e.v[i],mvd=new Set(mid?[i,j]:[i]);if(C.ringed(e)){if(mvd.has(0))mvd.add(n-1);else if(mvd.has(n-1))mvd.add(0)}const mv=m=>({...e,v:e.v.map((q,k)=>!mvd.has(k)?q:mid?{...q,x:q.x+m.x-from.x,y:q.y+m.y-from.y}:{...q,x:m.x,y:m.y})});
+ const b=yield pt(mid?'Kenarın yeni yeri':'Köşenin yeni yeri',{from,skip:e.id,pts:e.v.filter((q,k)=>!mvd.has(k)),prev:m=>[mv(m)],tip:m=>{const t=mv(m),a=areaC(t);return a?'Alan '+fA(a):'Uzunluk '+fM(C.lenOf(t))}});if(b&&b.x!=null){const t=mv(b);replace(ids([t]));log((mid?'Kenar':'Köşe')+' taşındı. '+(areaC(t)?'Yeni alan: '+fA(areaC(t)):'Yeni uzunluk: '+fM(C.lenOf(t))))}}};
+function fin(v,c){const e=mkPl(v.map(P0),c);sel=new Set([e.id]);vi=0;add([e]);log((c?'Kapalı polyline: '+fA(C.areaOf(e)):'Polyline uzunluğu: '+fM(C.lenOf(e)))+'. Köşeleri tutup sürükleyerek düzeltebilirsin.')}
+const AL={L:'LINE',PL:'PLINE',POLYLINE:'PLINE',REC:'RECTANG',M:'MOVE',CO:'COPY',CP:'COPY',RO:'ROTATE',SC:'SCALE',E:'ERASE',DEL:'ERASE',J:'JOIN',X:'EXPLODE',AA:'AREA',ALAN:'AREA',AREO:'AREA',DI:'DIST',MESAFE:'DIST',LAYOF:'LAYOFF',LOFF:'LAYOFF',ISO:'LAYISO',LI:'LAYISO',UNISO:'LAYUNISO',LU:'LAYUNISO',LON:'LAYON',SS:'SELECTSIMILAR',SSR:'SELECTCOLOR',RENK:'SELECTCOLOR',SSK:'SELECTBOTH',BENZER:'SELECTSIMILAR'},ACT={U:()=>doUndo(),UNDO:()=>doUndo(),REDO:()=>doRedo(),Z:()=>fit(),ZE:()=>fit(),ZOOM:()=>fit(),OPEN:()=>$('file').click(),SAVE:()=>out(),QSAVE:()=>out()};
+function run(n,...a){n=n.toLocaleUpperCase('en');n=AL[n]||n;if(n==='UNDO'||n==='REDO'){ACT[n]();return}if(cmd)stop();if(ACT[n]){ACT[n]();return}if(!CMD[n]||n==='GRIP'&&!a.length){log('Bilinmeyen komut: '+n+'. Örnek: L, PL, M, CO, SC, RO, E, J, AA, DI');return}if(hand)setHand(false);if(n!=='GRIP')last=n;if(n!=='AREA'&&n!=='DIST')measure=null;cmd={n,g:CMD[n](...a)};feed()}
+function feed(v){const c=cmd,r=c.g.next(v);if(cmd!==c&&cmd)return;if(r.done)stop();else{c.r=r.value;track(...S(raw));prompt()}ui();req()}
+function stop(){const c=cmd;cmd=null;snap=null;if(c)try{c.g.return()}catch{}prompt();ui();req()}
+function prompt(){const r=cmd&&cmd.r;$('msg').textContent=r?r.m:'Komut:';$('in').placeholder=r?(r.k==='sel'?'':r.k==='num'?'değer':'x,y · @dx,dy · mesafe'):'L, PL, M, CO, SC, AA…';$('opts').replaceChildren(...((r&&r.opts)||[]).map(([k,t])=>{const b=document.createElement('button');b.type='button';b.textContent=t+' ('+k+')';b.onclick=()=>feed(k);return b}));$('ok').hidden=$('esc').hidden=!r;busy();document.querySelectorAll('[data-c]').forEach(b=>b.classList.toggle('on',!!cmd&&cmd.n===b.dataset.c||b.dataset.c==='PAN'&&hand))}
+function enter(t){t=t.trim();if(!cmd){if(t)run(t);else if(last)run(last);return}const r=cmd.r;if(!t){feed(null);return}const K=t.toLocaleUpperCase('en');if((r.opts||[]).some(q=>q[0]===K)){feed(K);return}
+ if(r.k==='num'&&!isNaN(num(t))){feed(num(t));return}
+ const at=t[0]==='@',s=at?t.slice(1):t,F=r.from||{x:0,y:0};let m;if(m=/^(-?[\d.]+)\s*<\s*(-?[\d.]+)$/.exec(s)){const a=m[2]*Math.PI/180;feed({x:F.x+m[1]*Math.cos(a),y:F.y+m[1]*Math.sin(a)});return}
+ if((m=/^(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)$/.exec(s))&&!isNaN(+m[1])&&!isNaN(+m[2])){const B=at?r.from||(cmd.n==='RECTANG'?lastPt:F):{x:0,y:0};feed(lastPt={x:B.x+ +m[1],y:B.y+ +m[2]});return}
+ if(r.k==='pt'&&r.from&&!isNaN(num(t))){const a=Math.atan2(mouse.y-F.y,mouse.x-F.x),d=num(t);feed({x:F.x+d*Math.cos(a),y:F.y+d*Math.sin(a)});return}log('Anlaşılmadı: '+t)}
+let lastPt={x:0,y:0};
+function doUndo(){if(cmd){const r=cmd.r;if(r&&(r.opts||[]).some(q=>q[0]==='U')){feed('U');log('Son adım geri alındı.')}else{stop();log('Komut iptal edildi. Çizimi geri almak için bir daha bas.')}return}docUndo()}
+function docUndo(){if(!undo.length){log('Geri alınacak işlem yok.');return}redo.push(D);D=undo.pop();back()}function doRedo(){if(cmd||!redo.length)return;undo.push(D);D=redo.pop();back()}function back(){sel=tone();if(!D.layers[cur])cur='0';dirty();ui();save()}
+/* ---- pointer and keyboard ---- */
+const ptr=new Map();let dn=null,pinch=null;const pos=e=>{const r=ct.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+const zoom=(x,y,f)=>{const p=U(x,y);view.k=Math.min(1e8,Math.max(1e-9,view.k*f));const q=U(x,y);view.x+=p.x-q.x;view.y+=p.y-q.y;Lx=null;track(x,y);dirty()};
+ct.addEventListener('wheel',e=>{e.preventDefault();const[x,y]=pos(e);zoom(x,y,Math.exp(-Math.max(-120,Math.min(120,e.deltaMode?e.deltaY*30:e.deltaY))*.0022))},{passive:false});
+ct.addEventListener('pointerdown',e=>{ct.setPointerCapture(e.pointerId);const[x,y]=pos(e);ptr.set(e.pointerId,[x,y]);over=true;if(ptr.size===2){const[a,b]=[...ptr.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),x:(a[0]+b[0])/2,y:(a[1]+b[1])/2};dn=box=null;return}
+ if(e.button===2)return;track(x,y);dn={x,y,b:e.button,pan:e.button===1||hand,vx:view.x,vy:view.y,shift:e.shiftKey};if(e.button===1)e.preventDefault();
+ if(!cmd&&!dn.pan){const q=gripAt(x,y,e.pointerType==='touch'?20:11);if(q){if(!q.mid&&sel.size===1)vi=q.i;hot=null;dn.grip=1;run('GRIP',q.e,q.i,q.mid)}}req()});
+ct.addEventListener('pointermove',e=>{const[x,y]=pos(e);if(ptr.has(e.pointerId))ptr.set(e.pointerId,[x,y]);over=true;if(pinch&&ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]),mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;view.x-=(mx-pinch.x)/view.k;view.y+=(my-pinch.y)/view.k;zoom(mx,my,d/pinch.d);pinch={d,x:mx,y:my};return}
+ if(dn&&dn.pan){view.x=dn.vx-(x-dn.x)/view.k;view.y=dn.vy+(y-dn.y)/view.k;Lx=null;track(x,y);dirty();return}track(x,y);hot=!cmd&&!dn&&!hand?gripAt(x,y):null;if(dn&&(!cmd||cmd.r.k==='sel'&&!cmd.r.raw)&&Math.hypot(x-dn.x,y-dn.y)>5)box=[dn.x,dn.y,x,y];req()});
+const up=e=>{ptr.delete(e.pointerId);if(pinch){if(!ptr.size)pinch=null;return}if(!dn||e.type==='pointercancel'){dn=box=null;return}const d=dn,[x,y]=pos(e);dn=null;if(d.pan)return;track(x,y);
+ if(d.grip){if(Math.hypot(x-d.x,y-d.y)>5)feed({...mouse});return}
+ if(box){const l=boxSel(box);box=null;for(const q of l)d.shift?sel.delete(q.id):sel.add(q.id);vi=0;measure=null;log(sel.size+' nesne seçili.');ui();req();return}
+ if(cmd&&(cmd.r.k!=='sel'||cmd.r.raw)){lastPt={...mouse};feed({...mouse});return}
+ const h=pick(raw);if(h&&locked(h)){log('“'+h.lay+'” katmanı kilitli.');return}if(h){if(d.shift||cmd&&sel.has(h.id))sel.delete(h.id);else sel.add(h.id);if(!cmd&&!d.shift&&e.pointerType!=='touch'&&sel.size>1&&!e.ctrlKey){}}else if(!cmd)sel.clear();vi=0;measure=null;ui();req()};
+ct.addEventListener('pointerup',up);ct.addEventListener('pointercancel',up);ct.addEventListener('pointerleave',()=>{over=false;req()});
+ct.addEventListener('contextmenu',e=>{e.preventDefault();enter('')});
+ct.addEventListener('auxclick',e=>e.preventDefault());
+const esc=()=>{$('in').value='';if(cmd){stop();log('İptal edildi.')}else{sel.clear();measure=null;box=null;ui();req()}};
+addEventListener('keydown',e=>{if(e.key==='Tab'&&cands.length>1&&over){e.preventDefault();const p=S(raw);tab=(tab+(e.shiftKey?cands.length-1:1))%cands.length;tabAt=p;track(...p);req();return}const t=e.target,own=t===$('in'),field=!own&&/INPUT|SELECT|TEXTAREA/.test(t.tagName);if(e.key==='Escape'){if(field)t.blur();esc();return}if(e.key==='F3'){e.preventDefault();tog('osnap');return}if(e.key==='F8'){e.preventDefault();tog('ortho');return}if(field)return;
+ const k=e.key.toLowerCase();if(e.ctrlKey||e.metaKey){if(k==='z'){e.preventDefault();e.shiftKey?doRedo():doUndo()}else if(k==='y'){e.preventDefault();doRedo()}else if(k==='s'){e.preventDefault();out()}else if(k==='1'||k==='9'){e.preventDefault();flip(k==='1'?'p':'k')}else if(k==='o'){e.preventDefault();$('file').click()}else if(k==='a'&&!$('in').value){e.preventDefault();sel=new Set(D.ents.filter(q=>vis(q)&&!locked(q)).map(q=>q.id));ui();req()}return}
+ if(e.key==='Delete'&&!$('in').value&&!cmd){run('ERASE');return}if(e.key===' '&&(own||t===document.body)){e.preventDefault();const v=$('in').value;$('in').value='';enter(v);return}if(e.key==='Enter'&&t===document.body){e.preventDefault();enter('');return}if(!own&&e.key.length===1&&t.tagName!=='BUTTON'){busy(1);$('in').focus()}});$('in').addEventListener('input',()=>busy());
+document.addEventListener('change',e=>{if(e.target.matches('input[type=checkbox],input[type=color],select'))e.target.blur()});
+$('f').addEventListener('submit',e=>{e.preventDefault();const v=$('in').value;$('in').value='';enter(v)});$('ok').onclick=()=>{const v=$('in').value;$('in').value='';enter(v)};$('esc').onclick=esc;
+function tog(i){if(i==='osnap')osnap=!osnap;else ortho=!ortho;$('osnap').classList.toggle('on',osnap);$('ortho').classList.toggle('on',ortho);$('osnap').ariaPressed=osnap;snapUi();$('ortho').ariaPressed=ortho}$('osnap').onclick=()=>tog('osnap');$('ortho').onclick=()=>tog('ortho');$('osnap').classList.add('on');
+function snapUi(){$('snaps').classList.toggle('off',!osnap);for(const b of $('snaps').children){const v=on.has(b.dataset.s);b.classList.toggle('on',v);b.ariaPressed=v}}
+$('snaps').innerHTML=SN.map(([n,d,h])=>`<button type="button" data-s="${n}" title="${h}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${n}</button>`).join('');
+$('snaps').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;b.blur();const n=b.dataset.s;if(!osnap){tog('osnap');on.add(n)}else on.has(n)?on.delete(n):on.add(n);try{localStorage.setItem('yakala2',JSON.stringify([...on]))}catch{}snapUi();req()};snapUi();
+const setHand=v=>{hand=v;ct.classList.toggle('hand',v);prompt();req()};
+/* ---- toolbar ---- */
+const TB=[[['OPEN','Aç','M3 6h6l2 2h10v11H3z','DWG veya DXF aç (Ctrl+O)'],['SAVE','Kaydet','M5 3h11l4 4v14H4V3zM8 3v6h7V3M8 21v-7h8v7','DXF olarak kaydet (Ctrl+S)'],['NEW','Yeni','M6 2h8l5 5v15H6zM14 2v5h5','Boş çizim']],
+[['LINE','Line','M4 20 20 4','L'],['PLINE','Polyline','M3 19 8 7l7 8 6-11','PL'],['RECTANG','Dikdörtgen','M3 6h18v12H3z','REC']],
+[['MOVE','Move','M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3','M'],['COPY','Copy','M8 8h12v12H8zM16 8V4H4v12h4','CO'],['SCALE','Scale','M4 12h8v8H4zM12 4h8v8M20 4l-7 7','SC'],['ROTATE','Rotate','M20 12a8 8 0 1 1-3-6M20 3v5h-5','RO'],['ERASE','Sil','M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14','E / Delete'],['JOIN','Join','M3 17l6-6M15 13l6-6M9 11l6 2','J: ayrı çizgileri tek polyline yapar'],['EXPLODE','Explode','M12 9V3M12 21v-6M9 12H3M21 12h-6','X']],
+[['SELECTSIMILAR','Benzerini seç','M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 17l2.5 2.5L21 14','SS: aynı tür ve katmandaki nesneleri seçer'],['SELECTCOLOR','Renge göre','M12 3a9 9 0 1 0 0 18c2 0 2-1.5 1.3-2.5C12.500 17 13.500 15.500 15 15.500h2.500A3.500 3.500 0 0 0 21 12c0-5-4-9-9-9zM7.500 11h.01M11 7.500h.01M15.500 8.500h.01','SSR: aynı renkteki nesneleri katmana bakmadan seçer']],
+[['AREA','Alan','M4 5l14-1 2 14-15 2zM8 16l8-8M7 11l4-4M12 17l5-5','AA'],['DIST','Mesafe','M3 8v8M21 8v8M3 12h18','DI']],
+[['LAYISO','Layiso','M12 5 3 10l9 5 9-5zM3 15h.01M7 17.200h.01M12 20h.01M17 17.200h.01M21 15h.01','LI: tıkladığın katmanlar kalır, gerisi gizlenir'],['LAYUNISO','Layuniso','M12 3 3 8l9 5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5','LU: Layiso ile gizlenenleri geri açar'],['LAYOFF','Layoff','M12 4 3 9l9 5 9-5zM3 14l9 5 3-1.7M16 15l5 5M21 15l-5 5','Tıkladığın nesnenin katmanını kapatır'],['LAYON','Layon','M12 4 3 9l9 5 9-5zM3 14l9 5 9-5','Layoff ile kapattığın katmanları açar']],
+[['UNDO','Geri','M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3','Ctrl+Z'],['REDO','İleri','M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h3','Ctrl+Y'],['PAN','Kaydır','M8 13V6a1.5 1.5 0 0 1 3 0v5V4a1.5 1.5 0 0 1 3 0v7V6a1.5 1.5 0 0 1 3 0v9a6 6 0 0 1-11 3l-3-5a1.5 1.5 0 0 1 3-1z','Orta fare tuşu da kaydırır'],['ZOOM','Sığdır','M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5','Z']]];
+$('bar').innerHTML=TB.map(a=>'<div>'+a.map(([c,t,d,h])=>`<button type="button" data-c="${c}" title="${h}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${t}</button>`).join('')+'</div>').join('');
+$('bar').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;const c=b.dataset.c;b.blur();if(c==='PAN')setHand(!hand);else if(c==='NEW'){stop();sel.clear();measure=null;cur='0';commit({ents:[],layers:{'0':{col:7}},name:'Yeni çizim'});log('Boş çizim. Öncekine dönmek için Geri.')}else run(c)};
+/* ---- panel sizes, kept in this browser. closed: the prompt and the measured value show over the drawing when needed ---- */
+const PN={p:1,k:1,pw:288,ph:0,lh:36};try{const v=JSON.parse(localStorage.getItem('panel'));for(const k in PN)if(v&&typeof v[k]==='number'&&isFinite(v[k]))PN[k]=v[k]}catch{}
+const narrow=matchMedia('(max-width:639px)');
+function panels(keep){const b=document.body,st=b.style;st.setProperty('--pw',PN.pw+'px');PN.ph?st.setProperty('--ph',PN.ph+'px'):st.removeProperty('--ph');st.setProperty('--lh',PN.lh+'px');b.classList.toggle('pmini',!PN.p);b.classList.toggle('kmini',!PN.k);
+ for(const[i,o,t,h]of[['tp',PN.p,'Özellikler','Özellikler paneli (Ctrl+1)'],['tk',PN.k,'Komut satırı','Komut satırı (Ctrl+9)']]){const e=$(i);e.textContent=t+(i==='tp'?(o?' ▸':' ◂'):(o?' ▾':' ▴'));e.title=h+(o?': kapat':': aç');e.ariaExpanded=!!o}
+ if(!keep)try{localStorage.setItem('panel',JSON.stringify(PN))}catch{}}
+function flip(k){PN[k]=PN[k]?0:1;panels()}
+const lim=(v,a,b)=>Math.round(Math.max(a,Math.min(b,v))),sizeP=v=>{if(narrow.matches)PN.ph=lim(v,90,innerHeight*.6);else PN.pw=lim(v,200,innerWidth*.7)},sizeK=v=>PN.lh=lim(v,18,innerHeight*.5);
+for(const[id,k,get,set]of[['ep','p',()=>narrow.matches?document.querySelector('aside').offsetHeight:document.querySelector('aside').offsetWidth,sizeP],['ek','k',()=>$('log').offsetHeight,sizeK]]){const e=$(id),ax=ev=>k==='p'&&!narrow.matches?ev.clientX:ev.clientY;let d=null;
+ e.onpointerdown=ev=>{if(ev.button)return;ev.preventDefault();e.setPointerCapture(ev.pointerId);d={a:ax(ev),v:get()};e.classList.add('drag')};
+ e.onpointermove=ev=>{if(d){set(d.v+d.a-ax(ev));panels(1)}};
+ e.onpointerup=e.onpointercancel=()=>{if(d){d=null;e.classList.remove('drag');panels()}};
+ e.ondblclick=()=>{if(k==='p'){PN.pw=288;PN.ph=0}else PN.lh=36;panels()};
+ e.onkeydown=ev=>{const n={ArrowUp:1,ArrowLeft:1,ArrowDown:-1,ArrowRight:-1}[ev.key];if(n){ev.preventDefault();set(get()+n*18);panels()}}}
+$('tp').onclick=()=>{$('tp').blur();flip('p')};$('tk').onclick=()=>{$('tk').blur();flip('k')};panels(1);
+new MutationObserver(()=>document.body.classList.toggle('val',$('big').textContent!=='–')).observe($('big'),{childList:true,characterData:true,subtree:true});
+/* ---- properties panel ---- */
+const el=(t,p={},...k)=>{const n=Object.assign(document.createElement(t),p);n.append(...k);return n};let rid=0;
+const row=(l,n)=>{if(typeof n==='string')return el('div',{className:'r'},el('span',{textContent:l}),el('output',{textContent:n}));const i='p'+rid++;const c=n.matches('input,select')?n:null;if(c)c.id=i;return el('div',{className:'r'},c?el('label',{htmlFor:i,textContent:l}):el('span',{textContent:l}),n)};
+const inp=(v,f)=>{const n=el('input',{value:v,inputMode:'decimal'});n.onchange=()=>{const x=num(n.value);if(!isFinite(x)){log('Sayı gir.');ui()}else f(x)};n.onkeydown=e=>{if(e.key==='Enter')n.blur()};return n};
+const each=f=>replace(ids(picked().filter(e=>!locked(e)).map(f)));
+const TN={line:'Line',pl:'Polyline',circle:'Daire',arc:'Yay',text:'Yazı',hatch:'Tarama',point:'Nokta',grp:'Blok'};
+function ui(){const P=picked(),A=[],one=P.length===1?P[0]:null;let a=0,l=0,nl=0;for(const e of P){a+=areaC(e);const q=C.lenOf(e);l+=q;if(q)nl++}
+ /* readout */
+ if(measure){$('cap').textContent=measure.d!=null?'Mesafe':measure.n>1?measure.n+' alanın toplamı':'Ölçülen alan';$('big').textContent=measure.d!=null?fM(measure.d):fA(measure.a);$('sub').textContent=measure.d!=null?(rawL(measure.d)?rawL(measure.d)+' · ':'')+'Δx '+nf(measure.dx)+' · Δy '+nf(measure.dy):(measure.l?'Çevre '+fM(measure.l):'')+(D.unit&&D.unit!=='m'?' · '+nf(measure.a,2)+' '+D.unit+'²':'')}
+ else if(!a&&l){$('cap').textContent=one?'Uzunluk':nl+' çizginin toplam uzunluğu';$('big').textContent=fM(l);const h=one&&one.t==='pl'?C.areaOf(one):0;$('sub').textContent=[rawL(l),h>1e-9?'Kapatılırsa alan '+fA(h):''].filter(Boolean).join(' · ')}
+ else{$('cap').textContent=P.length>1?'Seçilenlerin toplam alanı':'Alan';$('big').textContent=a?fA(a):'–';$('sub').textContent=a?(!l?'':(one?'Çevre ':'Toplam uzunluk ')+fM(l))+(D.unit&&D.unit!=='m'?' · '+nf(a,2)+' '+D.unit+'²':''):P.length?(P.some(e=>e.kids)?'Blok seçili. Uzunluk için Explode ile ayır ya da Mesafe’yi kullan':'Seçilende alan veya uzunluk yok'):'Bir polyline seç ya da Alan’a bas'}
+ if(measure&&measure.a)A.push(el('div',{className:'acts'},el('button',{type:'button',textContent:'Alanı çizime yaz',onclick:()=>label(measure.p.length===1?measure.p:[measure.p[0]],measure.a)})));
+ A.push(el('h2',{textContent:!P.length?'Özellikler':one?(one.nm||TN[one.t])+(one.t==='grp'?': '+one.name:''):P.length+' nesne seçili'}));
+ if(!P.length)A.push(el('div',{className:'r'},el('span',{textContent:'Çizimde'}),el('output',{textContent:nf(D.ents.length)+' nesne'})));
+ else{const ls=new Set(P.map(e=>e.lay)),s=el('select');if(ls.size>1)s.append(el('option',{value:'',textContent:'Farklı',selected:true}));for(const n of Object.keys(D.layers))s.append(el('option',{value:n,textContent:n,selected:ls.size===1&&ls.has(n)}));s.onchange=()=>{const v=s.value;if(v)each(e=>({...e,lay:v}))};A.push(row('Katman',s));
+  const cw=el('span',{className:'nav'}),ci=el('input',{type:'color',value:colour(P[0]),ariaLabel:'Renk'});ci.onchange=()=>each(e=>({...e,rgb:ci.value,col:C.near(ci.value)}));cw.append(ci,el('button',{type:'button',textContent:'Katmandan',onclick:()=>each(e=>{const{rgb,...r}=e;return{...r,col:256}})}));A.push(row('Renk',cw));
+  if(one&&one.v){const e=one,n=e.v.length;vi=Math.min(vi,n-1);const q=e.v[vi],setV=(i,p)=>replace(ids([{...e,v:e.v.map((w,j)=>j===i?{...w,...p}:w)}]));
+   if(e.t==='pl'){const k=el('input',{type:'checkbox',checked:e.closed});k.onchange=()=>each(x=>({...x,closed:k.checked,v:k.checked&&C.ringed(x)&&x.v.length>3?x.v.slice(0,-1):x.v}));A.push(row('Kapalı',k));if(e.closed||n>2)A.push(row(C.isRegion(e)?'Alan':'Alan (kapalı sayılır)',nf(C.areaOf(e),4)))}
+   A.push(row(C.isRegion(e)?'Çevre':'Uzunluk',nf(l,4)));if(e.nm)A.push(el('p',{className:'warn',textContent:e.nm+' kısa çizgilere bölünerek açıldı; ölçüler yaklaşıktır.'}));
+   const[z0,z1]=C.zRange(e);if(e.t==='pl'){A.push(row('Kot (Z)',z0===z1?inp(ed(z0),z=>each(x=>({...x,v:x.v.map(w=>({...w,z}))}))):nf(z0)+' … '+nf(z1)));A.push(row('Genel kalınlık',inp(ed(e.w||0),w=>each(x=>({...x,w:Math.max(0,w)})))));A.push(row('Köşe sayısı',String(n)))}
+   else A.push(row('Açı',nf(C.norm(Math.atan2(e.v[1].y-e.v[0].y,e.v[1].x-e.v[0].x))*180/Math.PI,2)+'°'));
+   const go=d=>{vi=(vi+d+n)%n;ui();req()};A.push(row('Köşe',el('span',{className:'nav'},el('button',{type:'button',textContent:'‹',ariaLabel:'Önceki köşe',onclick:()=>go(-1)}),el('output',{textContent:vi+1+' / '+n}),el('button',{type:'button',textContent:'›',ariaLabel:'Sonraki köşe',onclick:()=>go(1)}))));
+   A.push(row('Köşe X',inp(ed(q.x),x=>setV(vi,{x}))),row('Köşe Y',inp(ed(q.y),y=>setV(vi,{y}))));if(e.t==='line'||z0!==z1)A.push(row('Köşe Z',inp(ed(q.z||0),z=>setV(vi,{z}))));if(vi<n-1||e.closed)A.push(row('Kenar uzunluğu',nf(C.segLen(q,e.v[(vi+1)%n]),4)));
+   if(e.t==='pl'&&n>2)A.push(el('div',{className:'acts'},el('button',{type:'button',textContent:'Bu köşeyi sil',onclick:()=>replace(ids([{...e,v:e.v.filter((w,j)=>j!==vi)}]))}),el('button',{type:'button',textContent:'Ardına köşe ekle',onclick:()=>{const w=e.v[(vi+1)%n];replace(ids([{...e,v:[...e.v.slice(0,vi+1),{x:(q.x+w.x)/2,y:(q.y+w.y)/2,z:q.z,b:0},...e.v.slice(vi+1)].map((r,j)=>j===vi?{...r,b:0}:r)}]))}})))}
+  else if(one&&one.r){A.push(row('Yarıçap',inp(ed(one.r),r=>{if(r>0)each(x=>({...x,r}));else ui()})),row('Merkez X',inp(ed(one.x),x=>each(e=>({...e,x})))),row('Merkez Y',inp(ed(one.y),y=>each(e=>({...e,y})))),row(one.t==='circle'?'Çevre':'Yay boyu',nf(l,4)));if(a)A.push(row('Alan',nf(a,4)))}
+  else if(one&&one.t==='text'){const t=el('input',{value:one.s.replace(/\n/g,' ↵ ')});t.onchange=()=>each(e=>({...e,s:t.value.replace(/ ?↵ ?/g,'\n')}));A.push(row('Metin',t),row('Yükseklik',inp(ed(one.h),h=>{if(h>0)each(e=>({...e,h}));else ui()})))}
+  else if(one&&one.t==='hatch')A.push(row('Alan',nf(a,4)),row('Desen',one.solid?'Dolu':one.pat?one.pat.name:'–'));
+  else if(one&&one.t==='grp')A.push(row('İçindeki nesne',String(one.kids.length)));
+  else if(P.length>1){A.push(row('Toplam uzunluk',nf(l,4)));if(a)A.push(row('Toplam alan',nf(a,4)))}
+  {const box=(k,t)=>{const c=el('input',{type:'checkbox',id:'sim'+k,checked:sim[k]});c.onchange=()=>sim[k]=c.checked;return el('label',{className:'lay'},c,el('span',{textContent:t}))};A.push(el('h2',{textContent:'Benzerlerini seç'}),el('div',{className:'acts'},...[['Aynı katman','SELECTSIMILAR'],['Aynı renk','SELECTCOLOR'],['Katman + renk','SELECTBOTH']].map(([t,c])=>el('button',{type:'button',textContent:t,onclick:()=>run(c)}))),box('v','Sadece ekranda görünenler'))}
+  const z=P.length<3000&&P.some(e=>{const r=C.zRange(e);return r[0]||r[1]});if(z)A.push(el('p',{className:'warn',textContent:'Seçimde Z değeri 0 olmayan nokta var. “Lines are not coplanar” hatasının sebebi budur; buradaki alan üstten görünüşe göre hesaplanır.'}),el('div',{className:'acts'},el('button',{type:'button',textContent:'Z değerlerini sıfırla',onclick:()=>each(C.flatZ)})));
+  if(l&&!a&&!measure)A.push(el('div',{className:'acts'},el('button',{type:'button',textContent:'Uzunluğu çizime yaz',onclick:()=>labelL(P.filter(e=>C.lenOf(e)),l)})));
+  if(a&&one&&!measure)A.push(el('div',{className:'acts'},el('button',{type:'button',textContent:'Alanı çizime yaz',onclick:()=>label([one],a)})))}
+ $('props').replaceChildren(...A);$('name').textContent=D.name;$('unit').value=D.unit;
+ if(layKey!==D.layers||layCur!==cur){layKey=D.layers;layCur=cur;$('cur').replaceChildren(...Object.keys(D.layers).map(n=>el('option',{value:n,textContent:n,selected:n===cur})));$('layers').replaceChildren(...Object.entries(D.layers).map(([n,l])=>{const c=el('input',{type:'checkbox',checked:shown(l),ariaLabel:n+' görünsün'}),i=el('i');i.style.background=l.rgb||C.ACI[l.col];c.onchange=()=>{const{off,frz,org,iso,...q}=D.layers[n];commit({layers:{...D.layers,[n]:c.checked?q:{...q,off:true}}},1);sel=new Set(picked().filter(vis).map(e=>e.id));ui()};return el('label',{className:'lay'},c,i,el('span',{textContent:n+(l.lock?' (kilitli)':'')+(l.org&&!shown(l)?' (dosyada gizli)':l.iso?' (Layiso)':'')}))}))}}
+let layKey=null,layCur='';
+function labelL(P,l){const e=P[0],p=geo(e)[0].p,k=Math.floor(p.length/4)*2,x=p.length===4?(p[0]+p[2])/2:p[k],y=p.length===4?(p[1]+p[3])/2:p[k+1],h=Math.max(1e-6,C.lenOf(e)/25);add([mk('text',{x,y:y+h*.6,h,rot:0,s:fM(l),ha:1,va:1})]);log('Uzunluk yazısı eklendi.')}
+function label(l,a){const c=C.centroid(l[0]),b=bb(l[0]);add([mk('text',{x:c.x,y:c.y,h:Math.max(1e-6,Math.min((b[2]-b[0])/9,(b[3]-b[1])/4,Math.sqrt(a)/12)),rot:0,s:fA(a),ha:1,va:2})]);log('Alan yazısı eklendi.')}
+$('unit').onchange=()=>commit({unit:$('unit').value});$('cur').onchange=()=>{cur=$('cur').value;save()};
+$('newlay').onkeydown=e=>{const n=e.target.value.trim();if(e.key!=='Enter'||!n)return;cur=n;if(!D.layers[n])commit({layers:{...D.layers,[n]:{col:[1,2,3,4,6,30,140][Object.keys(D.layers).length%7]}}});e.target.value='';ui();log('Aktif katman: '+n)};
+/* ---- open ---- */
+const wait=t=>{$('wait').hidden=!t;$('wait').textContent=t||''},tick=()=>new Promise(r=>setTimeout(r,40));let lib=null;
+async function getLib(){if(lib)return lib;if(!self.createModule)await new Promise((y,n)=>{const s=document.createElement('script');s.src='libredwg.js';s.onload=y;s.onerror=()=>n(Error('DWG okuyucu yüklenemedi'));document.head.append(s)});
+ let w;const z=$('wasmgz');if(z){const b=Uint8Array.from(atob(z.textContent.trim()),c=>c.charCodeAt(0));w=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()}
+ else{const r=await fetch('libredwg.wasm');if(!r.ok)throw Error('DWG okuyucu yüklenemedi');const rd=r.body.getReader(),ch=[];let n=0;for(;;){const{done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;wait('DWG okuyucu yükleniyor (ilk seferde): '+nf(n/1e6,1)+' / 7,9 MB')}w=await new Blob(ch).arrayBuffer()}
+ const m=await createModule({wasmBinary:w,locateFile:f=>f});return lib=self['libredwg-web'].LibreDwg.createByWasmInstance(m)}
+async function open(file){if(!file)return;stop();try{wait('“'+file.name+'” açılıyor…');await tick();const buf=await file.arrayBuffer(),hd=new TextDecoder('latin1').decode(new Uint8Array(buf,0,Math.min(22,buf.byteLength)));let db,dwg=/^AC(10|1\.|2\.)/.test(hd);
+  if(dwg||hd.startsWith('AutoCAD Binary DXF')){const L=await getLib();wait('Çizim okunuyor, büyük dosyada biraz sürebilir…');await tick();const p=L.dwg_read_data(buf,dwg?0:1);if(!p)throw Error('Dosya okunamadı');db=L.convert(p);try{L.dwg_free(p)}catch{}if(!dwg)dwg=true}else db=C.parseDxf(C.decode(buf));
+  const r=C.fromDb(db,dwg);if(!r.doc.ents.length)throw Error('Dosyada gösterilebilecek 2B nesne bulunamadı');sel.clear();measure=null;cur='0';commit({...r.doc,name:file.name});fit();const s=Object.entries(r.skip);const n=s.reduce((a,b)=>a+b[1],0);log(nf(D.ents.length)+' nesne açıldı.'+(n?' '+n+' nesne desteklenmiyor, kaydedersen yeni dosyada olmaz: '+s.map(x=>x[0]).join(', ')+'.':'')+(h=>h?' '+h+' katman dosyada gizli, öyle bırakıldı.':'')(Object.values(D.layers).filter(l=>l.org).length)+(r.nclip?' '+r.nclip+' blok XCLIP sınırından kesildi.':'')+(r.cut?' Çizim çok büyük, bir kısmı alınmadı.':''))}
+ catch(e){console.error(e);log('Açılamadı: '+(e.message||e)+'. Dosya bozuk ya da desteklenmeyen sürüm olabilir; DXF olarak kaydedilmiş hâlini dene.')}finally{wait('')}}
+$('file').onchange=e=>{open(e.target.files[0]);e.target.value=''};
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();open(e.dataTransfer.files[0])});
+/* ---- save: inside Claude a .dxf travels in a .zip, in a plain HTML file it is saved directly ---- */
+let dl=null;if(self.claude&&claude.use)claude.use('downloads').then(d=>dl=d).catch(()=>{});
+async function out(){if(!D.ents.length){log('Kaydedilecek nesne yok.');return}const nm=D.name.replace(/\.(dwg|dxf)$/i,'').replace(/[^\p{L}\p{N} ._-]/gu,'_').replace(/-duzenlenmis$/,'')+'-duzenlenmis';let t;try{t=new TextEncoder().encode(C.writeDxf({...D,layers:Object.fromEntries(Object.entries(D.layers).map(([n,l])=>{if(!l.iso)return[n,l];const{off,iso,...q}=l;return[n,q]}))},$('tpl').textContent))}catch(e){log('Kaydedilemedi: '+e.message);return}
+ if(self.claude&&claude.use){if(!dl){log('Bu görünümde dosya kaydedilemiyor. Sayfayı bilgisayarda claude.ai üzerinden aç.');return}try{await dl.save({filename:nm+'.zip',data:C.zip(nm+'.dxf',t)});log('Kaydedildi. Zip’in içindeki .dxf dosyasını AutoCAD’de açabilirsin.')}catch(e){log(e.code==='declined'?'Kaydetme iptal edildi.':'Kaydedilemedi ('+(e.code||e.message)+').')}return}
+ const a=el('a',{href:URL.createObjectURL(new Blob([t],{type:'application/dxf'})),download:nm+'.dxf'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);log(nm+'.dxf indirildi.')}
+/* ---- desktop app: install button, icon and version. The installed app always loads the published version ----
+   Raise VER on every publish: people see it in the panel and in the message after an update. */
+const VER='25.12.2026';$('ver').textContent='Sürüm '+VER+'.';let fresh='',hv=null,started=false,kept=false;
+try{const v=localStorage.getItem('surum');if(v!==VER){if(v)fresh=' Uygulama güncellendi, sürüm '+VER+'.';localStorage.setItem('surum',VER)}}catch{}
+function icon(){const c=el('canvas',{width:256,height:256}),x=c.getContext('2d');x.fillStyle='#191c1f';x.beginPath();x.roundRect(12,12,232,232,50);x.fill();
+ const P=[[66,188],[66,92],[128,60],[190,92],[190,188]];x.lineJoin='round';x.beginPath();P.forEach(p=>x.lineTo(...p));x.closePath();x.fillStyle='#cf1c1c';x.fill();x.strokeStyle='#fff';x.lineWidth=11;x.stroke();
+ for(const[a,b]of P){x.fillStyle='#ffd400';x.fillRect(a-13,b-13,26,26);x.strokeStyle='#191c1f';x.lineWidth=4;x.strokeRect(a-13,b-13,26,26)}return c.toDataURL('image/png')}
+if(self.claude&&claude.use)claude.use('desktop').then(async d=>{if(!d)return;if(d.app)d.app.dock.setIcon(icon()).catch(console.error);if(!d.install)return;
+ const show=s=>{const open=s==='installed'&&d.install.open;$('app').hidden=d.fs||!(open||s==='available');$('inst').textContent=open?'Masaüstü uygulamasını aç':'Masaüstüne kur';
+  $('inst').onclick=()=>d.install[open?'open':'request']().then(q=>{if(q==='failed')log('Olmadı, biraz sonra yeniden dene.');else if(q==='installed'){log('Kuruluyor. Bitince Başlat menüsünde tongCAD olarak bulursun.');show(q)}},e=>{console.error(e);log('Kurulamadı: '+e.message)})};
+ show(await d.install.state())}).catch(console.error);
+/* on its own address: Chrome's install button, offline copy and updates (manifest.webmanifest, sw.js) */
+if(document.querySelector('link[rel=manifest]')&&'serviceWorker'in navigator){
+ let ask=null,ready=false;const bar=()=>{$('app').hidden=!ask&&!ready;$('inst').textContent=ready?'Yeni sürüm hazır: yenile':'Masaüstüne kur'};
+ addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;bar()});
+ addEventListener('appinstalled',()=>{ask=null;bar();log('Kuruldu. Başlat menüsünde tongCAD olarak bulursun.')});
+ const go=()=>{flush();try{sessionStorage.setItem('gorunum',JSON.stringify({view,name:D.name}))}catch{}location.reload()};
+ $('inst').onclick=()=>{if(ready)go();else if(ask){const a=ask;ask=null;a.prompt();a.userChoice.then(bar,bar)}};
+ let had=!!navigator.serviceWorker.controller;let seenNew=false;
+ /* a new version is in place: reload while nobody is drawing, otherwise wait for the button */
+ const idle=()=>{if(ready&&document.hidden&&!cmd&&!$('in').value)go()};
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had){had=true;return}if(seenNew)return;seenNew=true;ready=true;bar();log('Yeni sürüm hazır. Sağ panelin altından yenile ya da uygulamayı kapatıp aç.');idle()});
+ document.addEventListener('visibilitychange',idle);
+ navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(g=>{const c=()=>g.update().catch(()=>{});setInterval(c,18e5);document.addEventListener('visibilitychange',()=>{if(!document.hidden)c()})},console.error);
+ try{const v=JSON.parse(sessionStorage.getItem('gorunum'));sessionStorage.removeItem('gorunum');if(v&&v.view)hv=v}catch{}
+ if(self.launchQueue)launchQueue.setConsumer(async q=>{if(q.files&&q.files.length){const f=await q.files[0].getFile();await loaded;open(f)}});
+}
+/* a new version reloads the page: write the drawing at once and keep the zoom */
+const flush=()=>{if(!sv)return;clearTimeout(sv);sv=0;if(idb)try{const t=idb.transaction('d','readwrite');t.objectStore('d').put({D,cur},'son');t.commit()}catch(e){console.error(e)}};
+DB.then(d=>idb=d);addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+{const h=self.claude&&claude.hot;if(h){h.snapshot&&h.snapshot(()=>{flush();return{view:{...view},name:D.name}});h.ready&&h.ready(d=>{hv=d&&d.view?d:null;if(started)seen()})}}
+const seen=()=>{if(hv&&hv.name===D.name){view={...hv.view};kept=true;dirty()}hv=null};
+/* ---- start: last drawing, or a sample flat ---- */
+function sample(){const R=(x,y,w,h,lay)=>({...mkPl([{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}],true),lay}),T=(s,x,y)=>({...mk('text',{x,y,h:20,rot:0,s,ha:1,va:2}),lay:'Yazı'}),door=(x,y,a)=>[{...mk('arc',{x,y,r:85,a0:a,a1:a+Math.PI/2}),lay:'Kapı'},{...mk('line',{v:[P0({x,y}),P0({x:x+85*Math.cos(a),y:y+85*Math.sin(a)})]}),lay:'Kapı'}];
+ const salon={...mkPl([{x:0,y:0},{x:560,y:0},{x:560,y:120,b:0},{x:560,y:380},{x:0,y:380},{x:0,y:290,b:.45},{x:0,y:90}],true),lay:'Oda'};
+ return{e:[{...mkPl([{x:-20,y:-20},{x:930,y:-20},{x:930,y:720},{x:-20,y:720},{x:-20,y:290,b:.4},{x:-20,y:90}],true),lay:'Duvar',w:0},salon,R(575,0,335,250,'Oda'),R(0,395,400,305,'Oda'),R(415,395,145,305,'Oda'),R(575,265,335,435,'Oda'),T('Salon',280,250),T('Mutfak',742,125),T('Oda',200,547),T('Banyo',487,547),T('Yatak odası',742,482),...door(560,20,Math.PI/2),...door(300,395,0),...door(575,300,0)],s:salon.id}}
+const loaded=load().then(s=>{if(s&&s.D&&s.D.ents.length){D=s.D;cur=D.layers[s.cur]?s.cur:'0';let m=0;const f=e=>{m=Math.max(m,e.id||0);e.kids&&e.kids.forEach(f)};D.ents.forEach(f);C.setUid(m+1);log('Son çizimin geri yüklendi.'+fresh)}
+ else{const x=sample();D={ents:x.e,layers:{'0':{col:7},Duvar:{col:7},Oda:{col:4},Kapı:{col:30},Yazı:{col:9}},unit:'cm',name:'Örnek çizim'};sel=new Set([x.s]);log('Örnek çizim açık. Kendi dosyan için Aç’a bas ya da dosyayı buraya sürükle.')}
+ prompt();ui();fit();started=true;seen()});
+self.__cad={get D(){return D},S,run,enter,get sel(){return sel},open,get measure(){return measure},get snap(){return snap&&{x:snap.x,y:snap.y,t:snap.t}},get cands(){return cands.length}};
+}</script></body></html>
