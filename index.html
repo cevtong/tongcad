@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- tongCAD. Copyright (C) 2026 Ahmet Cevdet Tongarlak. License: GPL-3.0, see LICENSE. No warranty. -->
-<html lang="tr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'"><title>tongCAD</title>
+<html lang="tr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self' blob:; form-action 'none'; base-uri 'none'"><title>tongCAD</title>
 <meta name="claude:search" content="A 2D CAD editor in Turkish that opens DWG and DXF drawings in the browser. The user draws lines and polylines, moves, copies, rotates, scales and joins objects, measures area and distance, opens several drawings at once in inner windows, measures radius and angle, hatches areas, trims and extends lines, edits polyline properties such as vertices, elevation and layer, and saves a DXF. A dark drawing canvas with a toolbar, a command line and a properties panel, similar to AutoCAD or DWG TrueView. Can be installed as a desktop app from the Claude desktop app.">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="simge-48.png"><link rel="apple-touch-icon" href="simge-tel-180.png"><meta name="apple-mobile-web-app-title" content="tongCAD"><meta name="theme-color" content="#191c1f">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
@@ -2948,7 +2948,7 @@ const mkPl=(v,closed)=>mk('pl',{v:v.map(q=>({b:0,z:0,...q})),closed,w:0}),mkLn=(
 /* ---- autosave in this browser ---- */
 let idb=null,sv=0;const DB=new Promise(r=>{try{const q=indexedDB.open('cizim-masasi',1);q.onupgradeneeded=()=>q.result.createObjectStore('d');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch{r(null)}});
 /* each open drawing has its own record 'd:<id>' {D,cur,chg,n}; 'son' is the single drawing of older versions; 'pencere' is the window layout */
-function save(){clearTimeout(sv);sv=setTimeout(()=>flush(),250)}
+function save(){clearTimeout(sv);sv=setTimeout(()=>flush(),D.ents.length>3e4?4000:250)}
 const idbW=f=>{if(idb)try{const t=idb.transaction('d','readwrite');f(t.objectStore('d'));t.commit()}catch(e){console.error(e)}};
 const load=async()=>{const d=await DB;if(!d)return{l:[]};return new Promise(r=>{const l=[];let w=null;try{const t=d.transaction('d','readwrite'),o=t.objectStore('d');o.openCursor().onsuccess=e=>{const c=e.target.result;if(!c)return;const k=c.key,v=c.value;
  if(k==='pencere')w=v;else if(v&&v.D&&v.D.ents.length){if(k==='son'){l.push({...v,id:'ilk',n:0});o.put({...v,n:0},'d:ilk');o.delete('son')}else l.push({...v,id:k.slice(2)})}else o.delete(k);c.continue()};
@@ -2956,7 +2956,9 @@ const load=async()=>{const d=await DB;if(!d)return{l:[]};return new Promise(r=>{
 /* ---- drawing ---- */
 /* g draws the active window's own canvas; the top canvas (cursor, selection) moves to the active window */
 let cb=document.createElement('canvas'),g=cb.getContext('2d');const ct=$('top'),o=ct.getContext('2d');let raf=0,full=true;
-const dirty=()=>{full=true;req()},req=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(full){full=false;paint()}overlay()})};
+const dirty=()=>{full=true;req()},req=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(full){full=false;slide()||paint()}overlay()})};
+/* a drawing too big to redraw on every step of a pan or zoom: move the finished picture along, redraw when the view rests */
+let movedAt=0,restT=0;function slide(){const p=cb.pv,left=140-(performance.now()-movedAt);if(!p||p.ms<45||left<=0||p.W!==W||p.H!==H)return false;const r=view.k/p.k;cb.style.transformOrigin='0 0';cb.style.transform=`translate(${W/2*(1-r)+(p.x-view.x)*view.k}px,${H/2*(1-r)-(p.y-view.y)*view.k}px) scale(${r})`;clearTimeout(restT);restT=setTimeout(dirty,left+10);return true}
 const colour=e=>{const l=D.layers[e.lay]||{col:7},c=e.rgb||(e.col===256||e.col==null?l.rgb||C.ACI[l.col]:C.ACI[e.col||7]);return c==='#ffffff'||c==='#000'||c==='#000000'?'#f0f3f5':c==='#0000ff'?'#4a6cff':c};
 const shown=l=>!(l&&(l.off||l.frz)),vc=new WeakMap();
 /* a block is hidden by its own layer only when that is frozen; otherwise each part follows its own layer */
@@ -2986,9 +2988,9 @@ function pattern(c,e,cc,b){const k=view.k,x0=Math.max(b[0],Lx[0]),y0=Math.max(b[
  c.lineDashOffset=0;c.restore();return true}
 function limits(){const a=U(0,H),b=U(W,0);Lx=[a.x,a.y,b.x,b.y]}
 const prep=c=>{const d=devicePixelRatio||1;c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,W,H)};
-function paint(){limits();prep(g);g.lineWidth=1.15;
+function paint(){const t0=performance.now();clearTimeout(restT);limits();prep(g);g.lineWidth=1.15;
  const st=10**Math.ceil(Math.log10(26/view.k)),x0=Math.ceil(Lx[0]/st),x1=Lx[2]/st,y0=Math.ceil(Lx[1]/st),y1=Lx[3]/st;for(let i=x0;i<=x1;i++){const x=S({x:i*st,y:0})[0];g.fillStyle=i%10?'#23272b':'#2f353a';g.fillRect(x,0,1,H)}for(let i=y0;i<=y1;i++){const y=S({x:0,y:i*st})[1];g.fillStyle=i%10?'#23272b':'#2f353a';g.fillRect(0,y,W,1)}
- for(const e of D.ents)if(vis(e))draw(g,e)}
+ for(const e of D.ents)if(vis(e))draw(g,e);cb.style.transform='';cb.pv={x:view.x,y:view.y,k:view.k,W,H,ms:performance.now()-t0}}
 const HL='#5cb3ff';
 /* round magnifier: the same drawing, 6x, around the locked point */
 function lens(){const m=mouse,V=view,L0=Lx,R=touch?Math.min(66,H*.2):W<520?52:78,[px,py]=S(m),left=px>W-R*2-60&&py<R*2+60,cx=left?R+12:W-R-12,cy=R+12;
@@ -3216,7 +3218,7 @@ function doUndo(){if(cmd){const r=cmd.r;if(r&&(r.opts||[]).some(q=>q[0]==='U')){
 function docUndo(){if(!undo.length){log('Geri alınacak işlem yok.');return}redo.push(D);D=undo.pop();chg=true;back()}function doRedo(){if(cmd||!redo.length)return;undo.push(D);D=redo.pop();chg=true;back()}function back(){cycShut();sel=tone();if(!D.layers[cur])cur='0';dirty();ui();save()}
 /* ---- pointer and keyboard ---- */
 const ptr=new Map();let dn=null,pinch=null;const pos=e=>{const r=ct.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
-const zoom=(x,y,f)=>{const p=U(x,y);view.k=Math.min(1e8,Math.max(1e-9,view.k*f));const q=U(x,y);view.x+=p.x-q.x;view.y+=p.y-q.y;Lx=null;track(x,y);dirty()};
+const zoom=(x,y,f)=>{const p=U(x,y);view.k=Math.min(1e8,Math.max(1e-9,view.k*f));const q=U(x,y);view.x+=p.x-q.x;view.y+=p.y-q.y;Lx=null;movedAt=performance.now();track(x,y);dirty()};
 ct.addEventListener('wheel',e=>{cycShut();e.preventDefault();const[x,y]=pos(e);zoom(x,y,Math.exp(-Math.max(-120,Math.min(120,e.deltaMode?e.deltaY*30:e.deltaY))*.0022))},{passive:false});
 /* touch: a tap acts where it lands. A press that moves or rests lifts the point above the finger so it stays visible, letting go places it.
    With nothing to place one finger pans, a long press or the box button draws a selection box; two fingers always pan and zoom. */
@@ -3235,7 +3237,7 @@ ct.addEventListener('pointerdown',e=>{cycShut();ct.setPointerCapture(e.pointerId
 ct.addEventListener('pointermove',e=>{let[x,y]=pos(e);if(ptr.has(e.pointerId))ptr.set(e.pointerId,[x,y]);if(e.pointerType!=='touch'){if(touch){touch=false;slop=1}over=true}if(pinch&&ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]),mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;view.x-=(mx-pinch.x)/view.k;view.y+=(my-pinch.y)/view.k;zoom(mx,my,d/pinch.d);pinch={d,x:mx,y:my};return}
  if(touch&&!dn)return;
  if(dn&&dn.t&&!dn.pan&&!dn.bx){if(!dn.lift&&Math.hypot(x-dn.x,y-dn.y)<9)return;if(aims()){clearTimeout(hold);lift();y-=LIFT}else{clearTimeout(hold);dn.pan=true;over=false}}
- if(dn&&dn.pan){view.x=dn.vx-(x-dn.x)/view.k;view.y=dn.vy+(y-dn.y)/view.k;Lx=null;track(x,y);dirty();return}track(x,y);hot=!cmd&&!dn&&!hand?gripAt(x,y):null;if(dn&&boxes()&&Math.hypot(x-dn.x,y-dn.y)>5)box=[dn.x,dn.y,x,y];req()});
+ if(dn&&dn.pan){view.x=dn.vx-(x-dn.x)/view.k;view.y=dn.vy+(y-dn.y)/view.k;Lx=null;movedAt=performance.now();track(x,y);dirty();return}track(x,y);hot=!cmd&&!dn&&!hand?gripAt(x,y):null;if(dn&&boxes()&&Math.hypot(x-dn.x,y-dn.y)>5)box=[dn.x,dn.y,x,y];req()});
 const up=e=>{ptr.delete(e.pointerId);clearTimeout(hold);if(pinch){if(!ptr.size)pinch=null;return}if(!dn||e.type==='pointercancel'){const g=dn&&dn.grip&&touch;dn=box=null;if(touch)over=false;if(g)stop();req();return}const d=dn,[x,y0]=pos(e),y=y0-(d.lift||0);dn=null;mid=d.b===1&&Math.hypot(x-d.x,y-d.y)<8?{t:performance.now(),x,y}:null;if(d.pan)return;track(x,y);if(d.t)over=false;
  if(d.grip){if(d.lift||Math.hypot(x-d.x,y-d.y)>5)feed({...mouse});return}
  if(box){const l=boxSel(box);box=null;if(d.t)setBox(false);for(const q of l)d.shift?sel.delete(q.id):sel.add(q.id);vi=0;measure=null;log(sel.size+' nesne seçili.');ui();req();return}
@@ -3353,16 +3355,26 @@ $('unit').onchange=()=>commit({unit:$('unit').value});$('cur').onchange=()=>{cur
 $('newlay').onkeydown=e=>{const n=e.target.value.trim();if(e.key!=='Enter'||!n)return;cur=n;if(!D.layers[n])commit({layers:{...D.layers,[n]:{col:[1,2,3,4,6,30,140][Object.keys(D.layers).length%7]}}});e.target.value='';ui();log('Aktif katman: '+n)};
 /* ---- open ---- */
 const wait=t=>{$('wait').hidden=!t;$('wait').textContent=t||''},tick=()=>new Promise(r=>setTimeout(r,40));let lib=null;
+async function getWasm(){const r=await fetch('libredwg.wasm');if(!r.ok)throw Error('DWG okuyucu yüklenemedi');const rd=r.body.getReader(),ch=[];let n=0;for(;;){const{done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;wait('DWG okuyucu yükleniyor (ilk seferde): '+nf(n/1e6,1)+' / 7,9 MB')}return new Blob(ch).arrayBuffer()}
 async function getLib(){if(lib)return lib;if(!self.createModule)await new Promise((y,n)=>{const s=document.createElement('script');s.src='libredwg.js';s.onload=y;s.onerror=()=>n(Error('DWG okuyucu yüklenemedi'));document.head.append(s)});
  let w;const z=$('wasmgz');if(z){const b=Uint8Array.from(atob(z.textContent.trim()),c=>c.charCodeAt(0));w=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()}
- else{const r=await fetch('libredwg.wasm');if(!r.ok)throw Error('DWG okuyucu yüklenemedi');const rd=r.body.getReader(),ch=[];let n=0;for(;;){const{done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;wait('DWG okuyucu yükleniyor (ilk seferde): '+nf(n/1e6,1)+' / 7,9 MB')}w=await new Blob(ch).arrayBuffer()}
+ else w=await getWasm();
  const m=await createModule({wasmBinary:w,locateFile:f=>f});return lib=self['libredwg-web'].LibreDwg.createByWasmInstance(m)}
-async function open(file){if(!file)return;stop();try{wait('“'+file.name+'” açılıyor…');await tick();const buf=await file.arrayBuffer(),hd=new TextDecoder('latin1').decode(new Uint8Array(buf,0,Math.min(22,buf.byteLength)));let db,dwg=/^AC(10|1\.|2\.)/.test(hd);
-  if(dwg||hd.startsWith('AutoCAD Binary DXF')){const L=await getLib();wait('Çizim okunuyor, büyük dosyada biraz sürebilir…');await tick();const p=L.dwg_read_data(buf,dwg?0:1);if(!p)throw Error('Dosya okunamadı');db=L.convert(p);try{L.dwg_free(p)}catch{}if(!dwg)dwg=true}else db=C.parseDxf(C.decode(buf));
-  const r=C.fromDb(db,dwg);if(!r.doc.ents.length)throw Error('Dosyada gösterilebilecek 2B nesne bulunamadı');putDoc({...r.doc,name:file.name});const s=Object.entries(r.skip);const n=s.reduce((a,b)=>a+b[1],0);log(nf(D.ents.length)+' nesne açıldı.'+(n?' '+n+' nesne desteklenmiyor, kaydedersen yeni dosyada olmaz: '+s.map(x=>x[0]).join(', ')+'.':'')+(h=>h?' '+h+' katman dosyada gizli, öyle bırakıldı.':'')(Object.values(D.layers).filter(l=>l.org).length)+(r.nclip?' '+r.nclip+' blok XCLIP sınırından kesildi.':'')+(r.cut?' Çizim çok büyük, bir kısmı alınmadı.':''))}
- catch(e){console.error(e);log('Açılamadı: '+(e.message||e)+'. Dosya bozuk ya da desteklenmeyen sürüm olabilir; DXF olarak kaydedilmiş hâlini dene.')}finally{wait('')}}
-const openAll=async l=>{for(const f of l)await open(f);if(l.length>1)log(l.length+' dosya açıldı. Yan yana görmek için Yan yana’ya bas, aralarında üstteki sekmelerle geç.')};
-$('file').onchange=e=>{openAll([...e.target.files]);e.target.value=''};
+/* an iPhone deletes its copy of the file once the picker is emptied, and a cloud file may arrive late */
+async function readFile(f){let er;for(let i=0;i<3;i++){try{return await(i===1?new Promise((y,n)=>{const r=new FileReader;r.onload=()=>y(r.result);r.onerror=()=>n(r.error);r.readAsArrayBuffer(f)}):f.arrayBuffer())}catch(e){er=e;await new Promise(r=>setTimeout(r,400))}}er.reading=true;throw er}
+/* the DWG reader runs in a worker that is ended afterwards: the page stays alive and the reader's memory is given back.
+   The worker is built from the page's own files, so it keeps the page's no-network rule. Null: not possible here, read on the page */
+const WK=`onmessage=async e=>{const q=e.data;try{let L=self['libredwg-web'].LibreDwg.createByWasmInstance(await createModule({wasmBinary:q.wasm,locateFile:f=>f}));q.wasm=null;postMessage({ready:1});onmessage=e=>{const q=e.data;try{const p=L.dwg_read_data(q.buf,q.type);q.buf=null;if(!p)throw Error('Dosya okunamadı');postMessage({say:'Çizim hazırlanıyor…'});let db=L.convert(p);try{L.dwg_free(p)}catch{}L=null;CAD.setUid(q.uid);const r=CAD.fromDb(db,true);db=null;postMessage({r})}catch(e){postMessage({err:String(e&&e.message||e)})}}}catch(e){postMessage({no:String(e)})}}`;
+async function readerJob(buf,type){if(!self.Worker||$('wasmgz'))return null;let url,w;try{const[a,b,m]=await Promise.all(['cad.js','libredwg.js'].map(f=>fetch(f).then(r=>{if(!r.ok)throw Error(f);return r.text()})).concat(getWasm()));url=URL.createObjectURL(new Blob([a,'\n;',b,'\n;',WK],{type:'text/javascript'}));w=new Worker(url);
+  const uid=C.nid()+1;C.setUid(uid+3e6);
+  return await new Promise((y,n)=>{let ready=false;w.onerror=e=>{e.preventDefault();ready?n(Error('Dosya okunurken bellek yetmedi')):y(null)};w.onmessage=({data:d})=>{if(d.ready){ready=true;wait('Çizim okunuyor, büyük dosyada biraz sürebilir…');w.postMessage({buf,type,uid},[buf])}else if(d.say)wait(d.say);else if(d.r)y(d.r);else if(d.err)n(Error(d.err));else y(null)};w.postMessage({wasm:m},[m])})}
+ catch(e){if(w)throw e;return null}finally{if(w)w.terminate();if(url)URL.revokeObjectURL(url)}}
+async function open(file){if(!file)return;stop();try{wait('“'+file.name+'” açılıyor…');const buf=await readFile(file),hd=new TextDecoder('latin1').decode(new Uint8Array(buf,0,Math.min(22,buf.byteLength)));let db,r=null,dwg=/^AC(10|1\.|2\.)/.test(hd);await tick();
+  if(dwg||hd.startsWith('AutoCAD Binary DXF')){r=await readerJob(buf,dwg?0:1);if(!r){const L=await getLib();wait('Çizim okunuyor, büyük dosyada biraz sürebilir…');await tick();const p=L.dwg_read_data(buf,dwg?0:1);if(!p)throw Error('Dosya okunamadı');db=L.convert(p);try{L.dwg_free(p)}catch{}dwg=true}}else db=C.parseDxf(C.decode(buf));
+  r=r||C.fromDb(db,dwg);db=null;if(!r.doc.ents.length)throw Error('Dosyada gösterilebilecek 2B nesne bulunamadı');putDoc({...r.doc,name:file.name});const s=Object.entries(r.skip);const n=s.reduce((a,b)=>a+b[1],0);log(nf(D.ents.length)+' nesne açıldı.'+(n?' '+n+' nesne desteklenmiyor, kaydedersen yeni dosyada olmaz: '+s.map(x=>x[0]).join(', ')+'.':'')+(h=>h?' '+h+' katman dosyada gizli, öyle bırakıldı.':'')(Object.values(D.layers).filter(l=>l.org).length)+(r.nclip?' '+r.nclip+' blok XCLIP sınırından kesildi.':'')+(r.cut?' Çizim çok büyük, bir kısmı alınmadı.':''));return true}
+ catch(e){console.error(e);log(e.reading?'“'+file.name+'” cihazdan okunamadı, çizimde sorun yok. '+(IOS?'Dosyalar uygulamasında dosyaya bir kez dokunup inmesini bekle, sonra yeniden aç.':'Dosyayı bu cihaza kopyalayıp yeniden dene.'):'Açılamadı: '+(e.message||e)+'. Dosya bozuk ya da desteklenmeyen sürüm olabilir; DXF olarak kaydedilmiş hâlini dene.')}finally{wait('')}}
+const openAll=async l=>{let k=0;for(const f of l)if(await open(f))k++;if(k>1)log((k<l.length?l.length+' dosyadan '+k+' tanesi':k+' dosya')+' açıldı. Yan yana görmek için Yan yana’ya bas, aralarında üstteki sekmelerle geç.')};
+$('file').onclick=()=>{$('file').value=''};$('file').onchange=e=>openAll([...e.target.files]);
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();openAll([...e.dataTransfer.files])});
 /* ---- save: inside Claude a .dxf travels in a .zip, in a plain HTML file it is saved directly ---- */
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;let dl=null;if(self.claude&&claude.use)claude.use('downloads').then(d=>dl=d).catch(()=>{});
@@ -3372,7 +3384,7 @@ async function out(){const from=act;if(!D.ents.length){log('Kaydedilecek nesne y
  const a=el('a',{href:URL.createObjectURL(new Blob([t],{type:'application/dxf'})),download:nm+'.dxf'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);log(nm+'.dxf indirildi.');chg=false;save();tabsUi();return true}
 /* ---- desktop app: install button, icon and version. The installed app always loads the published version ----
    Raise VER on every publish: people see it in the panel and in the message after an update. */
-const VER='26.12.2026-4';$('ver').textContent='Sürüm '+VER+'.';let fresh='',hv=null,started=false;
+const VER='26.12.2026-5';$('ver').textContent='Sürüm '+VER+'.';let fresh='',hv=null,started=false;
 try{const v=localStorage.getItem('surum');if(v!==VER){if(v)fresh=' Uygulama güncellendi, sürüm '+VER+'.';localStorage.setItem('surum',VER)}}catch{}
 function icon(n=256,full=0){const c=el('canvas',{width:n,height:n}),x=c.getContext('2d'),B='#191c1f',Y='#ffd21f';x.scale(n/256,n/256);x.fillStyle=B;x.beginPath();full?x.rect(0,0,256,256):x.roundRect(6,6,244,244,46);x.fill();if(full){x.translate(128,128);x.scale(.8,.8);x.translate(-128,-128)}
  const P=[[44,46],[212,46],[212,98],[154,98],[154,212],[102,212],[102,98],[44,98]];x.lineJoin='miter';x.beginPath();P.forEach(p=>x.lineTo(...p));x.closePath();x.fillStyle='#1f7ae0';x.fill();x.strokeStyle=Y;x.lineWidth=9;x.stroke();

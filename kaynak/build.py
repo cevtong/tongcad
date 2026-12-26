@@ -7,7 +7,7 @@ head='<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="si
 if 'rel="manifest"' not in h:h=h.replace('<meta name="viewport"',head+'<meta name="viewport"',1)
 # yazi tipleri uygulamanin kendi klasorunden; CSP: sayfa kendi adresi disinda hicbir yere baglanamaz
 h,n=re.subn(r'<link rel="stylesheet" href="https://fonts[^>]*>','<link rel="stylesheet" href="fonts.css">',h);assert n==1
-csp="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'"
+csp="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self' blob:; form-action 'none'; base-uri 'none'"
 h=h.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+csp+'">',1);assert csp in h
 FONTS=['fonts.css','inter.woff2','inter-ext.woff2','tight.woff2','tight-ext.woff2']
 for f in FONTS:shutil.copy(here/f,out/f)
