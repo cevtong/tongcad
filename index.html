@@ -3384,7 +3384,7 @@ async function out(){const from=act;if(!D.ents.length){log('Kaydedilecek nesne y
  const a=el('a',{href:URL.createObjectURL(new Blob([t],{type:'application/dxf'})),download:nm+'.dxf'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);log(nm+'.dxf indirildi.');chg=false;save();tabsUi();return true}
 /* ---- desktop app: install button, icon and version. The installed app always loads the published version ----
    Raise VER on every publish: people see it in the panel and in the message after an update. */
-const VER='26.12.2026-5';$('ver').textContent='Sürüm '+VER+'.';let fresh='',hv=null,started=false;
+const VER='26.12.2026-6';$('ver').textContent='Sürüm '+VER+'.';let fresh='',hv=null,started=false;
 try{const v=localStorage.getItem('surum');if(v!==VER){if(v)fresh=' Uygulama güncellendi, sürüm '+VER+'.';localStorage.setItem('surum',VER)}}catch{}
 function icon(n=256,full=0){const c=el('canvas',{width:n,height:n}),x=c.getContext('2d'),B='#191c1f',Y='#ffd21f';x.scale(n/256,n/256);x.fillStyle=B;x.beginPath();full?x.rect(0,0,256,256):x.roundRect(6,6,244,244,46);x.fill();if(full){x.translate(128,128);x.scale(.8,.8);x.translate(-128,-128)}
  const P=[[44,46],[212,46],[212,98],[154,98],[154,212],[102,212],[102,98],[44,98]];x.lineJoin='miter';x.beginPath();P.forEach(p=>x.lineTo(...p));x.closePath();x.fillStyle='#1f7ae0';x.fill();x.strokeStyle=Y;x.lineWidth=9;x.stroke();

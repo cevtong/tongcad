@@ -184,7 +184,16 @@ function fromDb(db,isDwg){
  const O=db.objects||{},dict={},filt={},clips={};for(const d of O.DICTIONARY||[])dict[d.handle]=d;for(const f of O.SPATIAL_FILTER||[]){filt[f.handle]=f;const a=dict[f.ownerHandle],b=a&&dict[a.ownerHandle];if(b)clips[b.ownerHandle]=f}
  const clipOf=e=>{const a=dict[e.ownerDictionaryHardId],b=a&&a.entries&&dict[a.entries.ACAD_FILTER],f=(b&&b.entries&&filt[b.entries.SPATIAL])||clips[e.handle];return f&&f.clipBoundaryVisible!==false&&f.vertices&&f.vertices.length>1?f:null};
  let total=0,nclip=0;const LIM=600000,cache=new Map();
- const flip=e=>e.extrusionDirection&&e.extrusionDirection.z<-.5;
+ /* an object drawn on another plane keeps its own coordinate system (OCS), set by its normal. Null: the ordinary plan view */
+ const axes=n=>{if(!n)return null;const l=Math.hypot(n.x,n.y,n.z);if(!(l>1e-9))return null;const N={x:n.x/l,y:n.y/l,z:n.z/l};if(N.z>0&&Math.abs(N.x)<1e-13&&Math.abs(N.y)<1e-13)return null;
+  let X=Math.abs(N.x)<1/64&&Math.abs(N.y)<1/64?{x:N.z,y:0,z:-N.x}:{x:-N.y,y:N.x,z:0};const k=Math.hypot(X.x,X.y,X.z);X={x:X.x/k,y:X.y/k,z:X.z/k};return{X,N,Y:{x:N.y*X.z-N.z*X.y,y:N.z*X.x-N.x*X.z,z:N.x*X.y-N.y*X.x}}};
+ /* from that system to the plan, height included: on a tilted plane the height shifts x and y too */
+ const toPlan=(e,A,up=0)=>{const{X,Y,N}=A,W=(q,z)=>({...q,x:X.x*q.x+Y.x*q.y+N.x*z,y:X.y*q.x+Y.y*q.y+N.y*z,z:X.z*q.x+Y.z*q.y+N.z*z});if(e.kids)return{...e,kids:e.kids.map(k=>toPlan(k,A,up))};
+  if(e.v){const flat=Math.abs(N.z)>1-1e-12;if(!flat&&e.v.some(q=>q.b)){const z=e.v[0].z||0;e={...e,v:toPl({...e,z},flatV(e.v,e.closed),e.closed).v}}return{...e,v:e.v.map(q=>{const r=W(q,(q.z||0)+up);if(r.b&&N.z<0)r.b=-r.b;return r})}}
+  const z=(e.z||0)+up,r=xf(e,[X.x,X.y,Y.x,Y.y,N.x*z,N.y*z]);if(r.v)return{...r,v:r.v.map((q,i)=>({...q,z:N.z*z}))};if(r.x!=null)r.z=X.z*e.x+Y.z*e.y+N.z*z;return r};
+ const tiltEl=(e,N,s)=>{const M1=e.majorAxisEndPoint,z=M1.z||0,k=e.axisRatio,mx=(N.y*z-N.z*M1.y)*k,my=(N.z*M1.x-N.x*z)*k,n=Math.max(8,Math.ceil(s/TAU*96)),o=[];for(let i=0;i<=n;i++){const t=e.startAngle+s*i/n,c=Math.cos(t),q=Math.sin(t);o.push(e.center.x+c*M1.x+q*mx,e.center.y+c*M1.y+q*my)}return o};
+ const scaleZ=(k,s)=>s==null||s===1||!s?k:k.v?{...k,v:k.v.map(q=>({...q,z:(q.z||0)*s}))}:{...k,z:(k.z||0)*s};
+ const edgeOn=e=>e.t==='text'&&!(e.h>1e-9);
  function leafs(b,depth){let r=cache.get(b);if(r)return r;r=[];cache.set(b,r);if(depth<10)for(const e of b.entities)conv(e,r,depth,true);return r}
  function insert(b,m,base,out,depth){const kids=[];for(const k of leafs(b,depth+1)){if(++total>LIM)break;let q=xf(k,m);if(q.lay==='0')q={...q,lay:base.lay};if(q.col===0)q={...q,col:base.col,rgb:base.rgb};kids.push(q)}return kids}
  function conv(e,out,depth,inBlock){
@@ -192,37 +201,37 @@ function fromDb(db,isDwg){
   if(!layers[base.lay])layers[base.lay]={col:7};
   /* a block on a frozen layer hides everything in it, whatever layers its parts are on */
   const hush=k=>layers[base.lay].frz?k.map(q=>({...q,lay:base.lay})):k;
-  let f=flip(e),r=null;const V=(a,b=0,z=0)=>({x:a.x,y:a.y,z:a.z||z||0,b:b||0});
+  let f=axes(e.extrusionDirection||e.type==='ATTRIB'&&e.text&&e.text.extrusionDirection),r=null;const V=(a,b=0,z=0)=>({x:a.x,y:a.y,z:a.z||z||0,b:b||0});
   switch(e.type){
-  case'LINE':r={...base,t:'line',v:[V(e.startPoint),V(e.endPoint)]};f=false;break;
+  case'LINE':r={...base,t:'line',v:[V(e.startPoint),V(e.endPoint)]};f=null;break;
   case'LWPOLYLINE':{const w=e.constantWidth||(e.vertices[0]&&e.vertices[0].startWidth)||0;r={...base,t:'pl',closed:!!(e.flag&(isDwg?512:1)),w,v:e.vertices.map(q=>V(q,q.bulge,e.elevation))};break}
   case'POLYLINE2D':if(e.flag&(16|64)){skip['3B yüzey']=(skip['3B yüzey']||0)+1;return}r={...base,t:'pl',closed:!!(e.flag&1),w:e.startWidth||0,v:e.vertices.filter(q=>!(q.flag&16)).map(q=>({...V(q,q.bulge),z:e.elevation||q.z||0}))};break;
-  case'POLYLINE3D':r={...base,t:'pl',closed:!!(e.flag&1),w:0,v:e.vertices.filter(q=>!(q.flag&16)).map(q=>V(q))};f=false;break;
+  case'POLYLINE3D':r={...base,t:'pl',closed:!!(e.flag&1),w:0,v:e.vertices.filter(q=>!(q.flag&16)).map(q=>V(q))};f=null;break;
   case'CIRCLE':r={...base,t:'circle',x:e.center.x,y:e.center.y,z:e.center.z||0,r:e.radius};break;
   case'ARC':r={...base,t:'arc',x:e.center.x,y:e.center.y,z:e.center.z||0,r:e.radius,a0:e.startAngle,a1:e.endAngle};break;
-  case'ELLIPSE':{let s=norm(e.endAngle-e.startAngle);if(s<1e-6)s=TAU;const full=s>TAU-1e-6;r=toPl({...base,z:e.center.z||0,nm:'Elips'},ellipse(e.center,e.majorAxisEndPoint.x,e.majorAxisEndPoint.y,e.axisRatio,e.startAngle,s,f?-1:1),full);f=false;break}
-  case'SPLINE':{const p=spline(e);if(p.length<4)return;const n=p.length;r=toPl({...base,nm:'Spline'},p,n>6&&Math.hypot(p[0]-p[n-2],p[1]-p[n-1])<1e-6*(1+Math.abs(p[0])));f=false;break}
-  case'LEADER':r={...base,t:'pl',closed:false,w:0,v:e.vertices.map(q=>V(q))};f=false;break;
-  case'MLINE':r={...base,t:'pl',closed:!!(e.flags&2),w:0,nm:'Çoklu çizgi',v:e.vertices.map(q=>V(q.vertex))};f=false;break;
+  case'ELLIPSE':{let s=norm(e.endAngle-e.startAngle);if(s<1e-6)s=TAU;const full=s>TAU-1e-6;r=toPl({...base,z:e.center.z||0,nm:'Elips'},f&&Math.abs(f.N.z)<1-1e-12?tiltEl(e,f.N,s):ellipse(e.center,e.majorAxisEndPoint.x,e.majorAxisEndPoint.y,e.axisRatio,e.startAngle,s,f?-1:1),full);f=null;break}
+  case'SPLINE':{const p=spline(e);if(p.length<4)return;const n=p.length;r=toPl({...base,nm:'Spline'},p,n>6&&Math.hypot(p[0]-p[n-2],p[1]-p[n-1])<1e-6*(1+Math.abs(p[0])));f=null;break}
+  case'LEADER':r={...base,t:'pl',closed:false,w:0,v:e.vertices.map(q=>V(q))};f=null;break;
+  case'MLINE':r={...base,t:'pl',closed:!!(e.flags&2),w:0,nm:'Çoklu çizgi',v:e.vertices.map(q=>V(q.vertex))};f=null;break;
   case'POINT':r={...base,t:'point',x:e.position.x,y:e.position.y,z:e.position.z||0};break;
-  case'SOLID':case'TRACE':case'3DFACE':{const c=[e.corner1,e.corner2,e.corner4||e.corner3,e.corner3].filter(Boolean).map(q=>({x:q.x,y:q.y})),q=e.type==='3DFACE'?[e.corner1,e.corner2,e.corner3,e.corner4||e.corner3].map(q=>({x:q.x,y:q.y})):c;r=e.type==='3DFACE'?{...base,t:'pl',closed:true,w:0,v:q.map(p=>V(p))}:{...base,t:'hatch',solid:true,loops:[q]};break}
+  case'SOLID':case'TRACE':case'3DFACE':{const c=[e.corner1,e.corner2,e.corner4||e.corner3,e.corner3].filter(Boolean).map(q=>({x:q.x,y:q.y})),q=e.type==='3DFACE'?[e.corner1,e.corner2,e.corner3,e.corner4||e.corner3].map(q=>({x:q.x,y:q.y})):c;r=e.type==='3DFACE'?{...base,t:'pl',closed:true,w:0,v:q.map(p=>V(p))}:{...base,z:e.corner1.z||0,t:'hatch',solid:true,loops:[q]};break}
   case'TEXT':case'ATTRIB':{const t=e.type==='ATTRIB'?e.text:e;if(e.type==='ATTRIB'&&(e.flags&1))return;const s=pct(t.text);if(!s.trim())return;const al=t.halign||t.valign,q=al&&t.endPoint&&(t.endPoint.x||t.endPoint.y)&&![3,5].includes(t.halign)?t.endPoint:t.startPoint;
    r={...base,t:'text',x:q.x,y:q.y,z:t.elevation||0,h:t.textHeight||1,rot:t.rotation||0,wf:t.xScale||1,s,ha:t.halign===2?2:t.halign===1||t.halign===4?1:0,va:t.halign===4?2:t.valign||0};break}
-  case'MTEXT':{const s=mtx(e.text);if(!s.trim())return;const a=(e.attachmentPoint||1)-1,d=e.direction,rot=d&&(d.x||d.y)?Math.atan2(d.y,d.x):e.rotation||0;r={...base,t:'text',mt:true,ww:e.rectWidth||0,x:e.insertionPoint.x,y:e.insertionPoint.y,z:e.insertionPoint.z||0,h:e.textHeight||1,rot,s,ha:a%3,va:3-Math.floor(a/3)};f=false;break}
+  case'MTEXT':{const s=mtx(e.text);if(!s.trim())return;const a=(e.attachmentPoint||1)-1,d=e.direction,rot=d&&(d.x||d.y)?Math.atan2(d.y,d.x):e.rotation||0;r={...base,t:'text',mt:true,ww:e.rectWidth||0,x:e.insertionPoint.x,y:e.insertionPoint.y,z:e.insertionPoint.z||0,h:e.textHeight||1,rot,s,ha:a%3,va:3-Math.floor(a/3)};f=null;break}
   case'HATCH':{const loops=[];for(const p of e.boundaryPaths||[]){let l=[];if(p.vertices){const c=flatV(p.vertices.map(q=>({x:q.x,y:q.y,b:q.bulge||0})),true);for(let i=0;i<c.length;i+=2)l.push({x:c[i],y:c[i+1]})}
     else for(const g of p.edges||[]){let q=[];if(g.type===1)q=[g.start.x,g.start.y,g.end.x,g.end.y];else if(g.type===4)q=spline({...g,fitPoints:g.fitDatum});else{let s=norm(g.endAngle-g.startAngle);if(s<1e-6)s=TAU;const cw=g.isCCW===false||g.isCCW===0?-1:1;q=g.type===2?flatArc(g.center.x,g.center.y,g.radius,g.startAngle*cw,s*cw):ellipse(g.center,g.end.x,g.end.y,g.lengthOfMinorAxis,g.startAngle*cw,s*cw)}
      const pts=[];for(let i=0;i<q.length;i+=2)pts.push({x:q[i],y:q[i+1]});if(l.length&&pts.length>1){const z=l[l.length-1];if(dist(z,pts[pts.length-1])<dist(z,pts[0]))pts.reverse()}l.push(...pts)}
     if(l.length>2)loops.push(l)}
-   if(!loops.length)return;r={...base,t:'hatch',solid:!!e.solidFill,loops};if(!e.solidFill)r.pat={name:e.patternName||'USER',ang:e.patternAngle||0,scale:e.patternScale||1,lines:(e.definitionLines||[]).map(l=>({a:l.angle,bx:l.base.x,by:l.base.y,ox:l.offset.x,oy:l.offset.y,d:[...(l.dashLengths||[])]}))};break}
+   if(!loops.length)return;r={...base,z:e.elevationPoint&&e.elevationPoint.z||0,t:'hatch',solid:!!e.solidFill,loops};if(!e.solidFill)r.pat={name:e.patternName||'USER',ang:e.patternAngle||0,scale:e.patternScale||1,lines:(e.definitionLines||[]).map(l=>({a:l.angle,bx:l.base.x,by:l.base.y,ox:l.offset.x,oy:l.offset.y,d:[...(l.dashLengths||[])]}))};break}
   case'INSERT':{const b=blocks[(e.name||'').toUpperCase()];if(!b||!b.entities.length){if(!(e.attribs||[]).length)return}const kids=[],p=e.insertionPoint,o=b&&b.basePoint||{x:0,y:0},c=Math.cos(e.rotation||0),s=Math.sin(e.rotation||0),sx=e.xScale||1,sy=e.yScale||1;
    const cf=b&&clipOf(e),cr=cf&&clipRing(cf,extents(leafs(b,depth+1)));if(cr)nclip++;
-   if(b)for(let i=0;i<Math.max(1,e.columnCount||1);i++)for(let j=0;j<Math.max(1,e.rowCount||1);j++){const dx=i*(e.columnSpacing||0),dy=j*(e.rowSpacing||0);let m=M.mul([c,s,-s,c,p.x,p.y],M.mul([1,0,0,1,dx,dy],[sx,0,0,sy,-o.x*sx,-o.y*sy]));if(f)m=M.mul([-1,0,0,1,0,0],m);let part=insert(b,m,base,out,depth);if(cr)part=!cr.length?[]:clip(part,cr.map(q=>({x:m[0]*q.x+m[2]*q.y+m[4],y:m[1]*q.x+m[3]*q.y+m[5]})));for(const k of part)kids.push(k)}
+   if(b)for(let i=0;i<Math.max(1,e.columnCount||1);i++)for(let j=0;j<Math.max(1,e.rowCount||1);j++){const dx=i*(e.columnSpacing||0),dy=j*(e.rowSpacing||0);let m=M.mul([c,s,-s,c,p.x,p.y],M.mul([1,0,0,1,dx,dy],[sx,0,0,sy,-o.x*sx,-o.y*sy]));let part=insert(b,m,base,out,depth);if(cr)part=!cr.length?[]:clip(part,cr.map(q=>({x:m[0]*q.x+m[2]*q.y+m[4],y:m[1]*q.x+m[3]*q.y+m[5]})));for(const k of part){const q=f?toPlan(k.z||k.v?scaleZ(k,e.zScale):k,f,p.z||0):k;if(!edgeOn(q))kids.push(q)}}
    for(const a of e.attribs||[])conv({...a,layer:a.layer||base.lay},kids,depth,false);
-   if(!kids.length)return;f=false;if(inBlock){out.push(...hush(kids));return}r={...base,t:'grp',name:e.name,kids};break}
-  case'DIMENSION':case'ACAD_TABLE':{const b=e.type==='DIMENSION'?blocks[(e.name||'').toUpperCase()]:byHandle[e.blockRecordHandle]||blocks[(e.name||'').toUpperCase()];const sp=e.type==='ACAD_TABLE'&&(e.startPoint||e.insertionPoint);const kids=b?insert(b,sp?M.move(sp.x,sp.y):[1,0,0,1,0,0],base,out,depth):[];if(!kids.length){skip[e.type]=(skip[e.type]||0)+1;return}if(inBlock){out.push(...hush(kids));return}r={...base,t:'grp',name:e.type==='DIMENSION'?'Ölçü':'Tablo',kids};f=false;break}
+   if(!kids.length)return;f=null;if(inBlock){out.push(...hush(kids));return}r={...base,t:'grp',name:e.name,kids};break}
+  case'DIMENSION':case'ACAD_TABLE':{const b=e.type==='DIMENSION'?blocks[(e.name||'').toUpperCase()]:byHandle[e.blockRecordHandle]||blocks[(e.name||'').toUpperCase()];const sp=e.type==='ACAD_TABLE'&&(e.startPoint||e.insertionPoint);const kids=b?insert(b,sp?M.move(sp.x,sp.y):[1,0,0,1,0,0],base,out,depth):[];if(!kids.length){skip[e.type]=(skip[e.type]||0)+1;return}if(inBlock){out.push(...hush(kids));return}r={...base,t:'grp',name:e.type==='DIMENSION'?'Ölçü':'Tablo',kids};f=null;break}
   case'ATTDEF':case'VIEWPORT':case'SEQEND':return;
   default:skip[e.type]=(skip[e.type]||0)+1;return}
-  if(f)r=xf(r,[-1,0,0,1,0,0]);
+  if(f){r=toPlan(r,f);if(edgeOn(r))return}
   if(r.v&&(!r.v.length||r.v.some(q=>!isFinite(q.x+q.y))))return;
   out.push(r)}
  const src=ms&&ms.entities.length&&isDwg?ms.entities:db.entities.filter(e=>!e.isInPaperSpace),ents=[];
@@ -267,7 +276,7 @@ function parseDxf(txt){const L=txt.split(/\r\n|\n|\r/),n=L.length;let i=0;const 
   case'SOLID':case'TRACE':case'3DFACE':[10,11,12,13].forEach((c,k)=>e['corner'+(k+1)]=r.g.some(g=>g[0]===c)?P(c):null);break;
   case'TEXT':case'ATTRIB':{const t={text:f(1,''),startPoint:P(10),endPoint:P(11),textHeight:f(40,1),rotation:A(50),xScale:f(41,1),halign:f(72,0),valign:f(r.T==='TEXT'?73:74,0),elevation:f(30,0)};if(r.T==='TEXT')Object.assign(e,t);else{e.text=t;e.flags=f(70,0);if(lastIns){lastIns.attribs.push(e);continue}}break}
   case'MTEXT':e.text=r.g.filter(g=>g[0]===3).map(g=>g[1]).join('')+(r.g.find(g=>g[0]===1)||[0,''])[1];e.insertionPoint=P(10);e.textHeight=f(40,1);e.rectWidth=f(41,0);e.attachmentPoint=f(71,1);e.direction=r.g.some(g=>g[0]===11)?P(11):null;e.rotation=A(50);break;
-  case'INSERT':e.name=uni(f(2,''));e.insertionPoint=P(10);e.xScale=f(41,1);e.yScale=f(42,1);e.rotation=A(50);e.columnCount=f(70,1);e.rowCount=f(71,1);e.columnSpacing=f(44,0);e.rowSpacing=f(45,0);e.attribs=[];lastIns=f(66,0)?e:null;break;
+  case'INSERT':e.name=uni(f(2,''));e.insertionPoint=P(10);e.xScale=f(41,1);e.yScale=f(42,1);e.zScale=f(43,1);e.rotation=A(50);e.columnCount=f(70,1);e.rowCount=f(71,1);e.columnSpacing=f(44,0);e.rowSpacing=f(45,0);e.attribs=[];lastIns=f(66,0)?e:null;break;
   case'DIMENSION':case'ACAD_TABLE':e.name=uni(f(2,''));e.startPoint=P(10);break;
   case'HATCH':hatch(e,r.g);break}
   if(r.T!=='INSERT'&&r.T!=='ATTRIB')lastIns=null;
