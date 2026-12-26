@@ -256,5 +256,5 @@ function zip(name,data){const T=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)
  const hd=(sig,ex)=>{const a=new DataView(new ArrayBuffer(ex?46:30));let o=0;const w=(v,n)=>{n===4?a.setUint32(o,v,true):a.setUint16(o,v,true);o+=n};w(sig,4);if(ex)w(20,2);w(20,2);w(0x800,2);w(0,2);w(tm,2);w(dt,2);w(c,4);w(data.length,4);w(data.length,4);w(nm.length,2);w(0,2);return new Uint8Array(a.buffer)};
  const a=hd(0x04034b50),z=hd(0x02014b50,1),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,1,true);e.setUint16(10,1,true);e.setUint32(12,46+nm.length,true);e.setUint32(16,30+nm.length+data.length,true);return new Blob([a,nm,data,z,nm,e.buffer],{type:'application/zip'})}
 
-return{TAU,ACI,near,dist,geo,bb,grow,extents,areaV,areaOf,lenOf,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
+return{TAU,ACI,near,dist,geo,bb,grow,extents,areaV,areaOf,lenOf,lenV,flatV,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
 if(typeof module!=='undefined')module.exports=CAD;
