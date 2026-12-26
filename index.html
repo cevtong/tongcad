@@ -2,13 +2,13 @@
 <!-- tongCAD. Copyright (C) 2026 Ahmet Cevdet Tongarlak. License: GPL-3.0, see LICENSE. No warranty. -->
 <html lang="tr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'"><title>tongCAD</title>
 <meta name="claude:search" content="A 2D CAD editor in Turkish that opens DWG and DXF drawings in the browser. The user draws lines and polylines, moves, copies, rotates, scales and joins objects, measures area and distance, opens several drawings at once in inner windows, measures radius and angle, hatches areas, trims and extends lines, edits polyline properties such as vertices, elevation and layer, and saves a DXF. A dark drawing canvas with a toolbar, a command line and a properties panel, similar to AutoCAD or DWG TrueView. Can be installed as a desktop app from the Claude desktop app.">
-<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="simge-48.png"><meta name="theme-color" content="#191c1f">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="simge-48.png"><link rel="apple-touch-icon" href="simge-tel-180.png"><meta name="apple-mobile-web-app-title" content="tongCAD"><meta name="theme-color" content="#191c1f">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <link rel="stylesheet" href="fonts.css">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pan:light-dark(#fff,#1f2428);--ink:light-dark(#111416,#eef1f3);--mut:light-dark(#4d575e,#a3adb4);--line:light-dark(#b4bdc4,#373f45);--red:light-dark(#cf1c10,#ff5a4c);--cv:#191c1f}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}html,body{height:100%}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}html,body{height:100%;overscroll-behavior:none}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) min(var(--pw,288px),70vw);grid-template-areas:"t t" "c p" "k p";overflow:hidden}
 button,input,select{font:inherit;color:inherit}button{cursor:pointer}
 :focus-visible{outline:2px solid var(--red);outline-offset:-2px}
@@ -41,10 +41,13 @@ main{grid-area:c;position:relative;background:var(--cv);overflow:hidden;display:
 .win i[data-d=nw],.win i[data-d=se]{width:14px;height:14px;cursor:nwse-resize}.win i[data-d=ne],.win i[data-d=sw]{width:14px;height:14px;cursor:nesw-resize}
 .max .win{inset:0!important;width:auto!important;height:auto!important;border:0;box-shadow:none}.max .win:not(.act){display:none}.max .wt,.max .win i{display:none}
 dialog{border:1px solid var(--line);border-radius:8px;background:var(--pan);color:var(--ink);padding:18px;max-width:min(420px,90vw)}dialog::backdrop{background:#0008}dialog p{margin:0 0 14px;overflow-wrap:anywhere}dialog .acts{padding:0}
+#cyc{position:absolute;z-index:6;width:min(290px,calc(100% - 12px));max-height:min(320px,60%);overflow-y:auto;background:var(--pan);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0008;padding:4px}
+#cyc p{margin:0;padding:5px 8px;font-size:13px;color:var(--mut)}#cyc button{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:2px 9px;align-items:center;width:100%;min-height:36px;padding:4px 8px;border:0;border-radius:4px;background:none;text-align:left}#cyc button:hover{background:var(--bg)}#cyc button.on{background:var(--red);color:light-dark(#fff,#16191c)}#cyc i{width:14px;height:14px;border:1px solid #888}#cyc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#cyc output{font-variant-numeric:tabular-nums;font-size:13px}
+@media(pointer:coarse){#cyc button{min-height:46px}}
 #top{cursor:none}#top.hand{cursor:grab}
 #wait{position:absolute;inset:0;z-index:50;display:grid;place-content:center;background:#191c1fe0;color:#fff;font-size:17px;text-align:center;padding:20px}
 </style>
-<main id="stage"><div id="tabs" role="tablist" aria-label="Açık çizimler"></div><div id="mdi" class="max"></div><canvas id="top" aria-label="Çizim alanı"></canvas><div id="wait" role="status" hidden></div></main>
+<main id="stage"><div id="tabs" role="tablist" aria-label="Açık çizimler"></div><div id="mdi" class="max"></div><canvas id="top" aria-label="Çizim alanı"></canvas><div id="cyc" role="listbox" aria-label="Üst üste nesneler" hidden></div><div id="qk" role="group" aria-label="Hızlı"></div><div id="wait" role="status" hidden></div></main>
 <dialog id="ask"><p></p><div class="acts"><button type="button" value="save">Kaydet ve kapat</button><button type="button" value="drop">Kaydetmeden kapat</button><button type="button" value="">Vazgeç</button></div></dialog>
 <style>
 #cmd{grid-area:k;background:var(--pan);border-top:1px solid var(--line);padding:6px 10px 8px}
@@ -52,11 +55,11 @@ dialog{border:1px solid var(--line);border-radius:8px;background:var(--pan);colo
 #cmd form{display:flex;gap:6px;align-items:center;margin-top:4px;overflow-x:auto;scrollbar-width:none}#cmd form button{flex:none}
 #msg{font-weight:600;height:20px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#in{flex:1 1 110px;height:36px;border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:0 9px;font-size:16px}
 #cmd button{height:36px;border:1px solid var(--line);background:none;border-radius:4px;padding:0 10px}#cmd button.on{border-color:var(--red);color:var(--red);font-weight:600}
-#opts{display:contents}
+#opts,#tg,#keys{display:contents}#row2,#snb,#qk,.pb,header [data-c=KOMUT],header [data-c=KUR]{display:none}
 #snaps{display:flex;gap:4px;overflow-x:auto;margin-top:6px;scrollbar-width:thin}#cmd #snaps button{flex:none;display:flex;align-items:center;gap:5px;height:34px;padding:0 9px 0 6px;font-size:13px;color:var(--mut)}#cmd #snaps button.on{color:var(--red);background:color-mix(in srgb,var(--red) 9%,transparent)}#snaps.off{opacity:.45}
 #snaps svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2}
 </style>
-<section id="cmd"><div id="log" role="log"></div><div id="msg"></div><form id="f"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Komut satırı"><span id="opts"></span><button type="button" id="ok">Enter</button><button type="button" id="esc">Esc</button><button type="button" id="osnap" title="F3">Yakala</button><button type="button" id="ortho" title="F8">Orto</button><button type="button" id="otrack" title="F11: bir köşenin üstünde kısa bekle, oradan dik ve yatay kılavuz çizgi çıkar">Referans</button></form><div id="snaps" role="group" aria-label="Yakalama noktaları"></div></section>
+<section id="cmd"><div id="log" role="log"></div><div id="msg"></div><form id="f"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Komut satırı"><span id="opts"></span><button type="button" id="ok">Enter</button><button type="button" id="esc">Esc</button><span id="tg"><button type="button" id="osnap" title="F3">Yakala</button><button type="button" id="ortho" title="F8">Orto</button><button type="button" id="otrack" title="F11: bir köşenin üstünde kısa bekle, oradan dik ve yatay kılavuz çizgi çıkar">Referans</button><button type="button" id="ocyc" title="Üst üste nesneler varsa tıklayınca liste çıkar, hangisini istediğini seçersin">Seçim listesi</button><button type="button" id="snb" aria-expanded="false">Noktalar</button></span></form><div id="row2"><span id="keys"></span></div><div id="snaps" role="group" aria-label="Yakalama noktaları"></div></section>
 <style>
 aside{grid-area:p;background:var(--pan);border-left:1px solid var(--line);overflow-y:auto;border-top:0}
 @media(max-width:639px){aside{border-left:0;border-top:1px solid var(--line)}}
@@ -92,6 +95,38 @@ body.pmini aside>:not(#read){display:none!important}body.pmini #read{padding:8px
 body.kmini #cmd{grid-area:c;align-self:end;z-index:2;margin-bottom:24px;border-bottom:1px solid var(--line);display:none}body.kmini.busy #cmd{display:block}
 body.kmini #snaps,body.kmini #log p:not(:last-child),body.kmini:not(.note) #log{display:none}body.kmini #log{height:auto;max-height:72px}
 @media(max-width:639px){body.pmini{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto 0}#ep{width:auto;height:9px;margin:-4px 0 0;align-self:start;cursor:row-resize}}
+/* fingers: taller targets */
+@media(pointer:coarse){.gb{grid-template-rows:repeat(3,36px)}header .gh{height:108px}.col.open .gb{grid-auto-rows:46px}#tabs{height:42px}#tabs button{width:40px}.acts button,.nav button{min-height:40px}header,#tabs,#cmd button,.win{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}}
+/* phone: drawing on top, one row of menus at the thumb, prompt and properties open only when needed */
+@media (max-width:639px),(pointer:coarse) and (max-height:500px) and (max-width:1000px){
+html{touch-action:pan-x pan-y}
+body,body.pmini{height:var(--vh,100dvh);grid-template:minmax(0,1fr) auto min(var(--ph,44%),65%) auto/minmax(0,1fr);grid-template-areas:"c" "k" "p" "t";padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:var(--pan)}body.pmini{grid-template-rows:minmax(0,1fr) auto 0 auto}
+.tab{display:none}
+header{border:0;border-top:1px solid var(--line);overflow:visible}.grp{flex:1 1 0;padding:0;border:0}.gh i{display:none}
+header .gh,header .pb{display:flex;flex:1 1 0;flex-direction:column;justify-content:center;align-items:center;gap:3px;width:100%;height:54px;padding:0;border-radius:0;font-size:11px}.pb svg{width:22px;height:22px}header button:hover{background:none}.col.open .gh{background:var(--bg)}header button.on:hover,.grp.col:has(.on)>.gh:hover{background:var(--red)}
+.col.open .gb{inset:auto 0 calc(55px + env(safe-area-inset-bottom)) 0!important;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:70px;max-height:70vh;overflow-y:auto;padding:8px 8px 10px;border-width:1px 0;border-radius:12px 12px 0 0}
+.gb button{flex-direction:column;justify-content:center;gap:6px;padding:0 2px;font-size:13px;line-height:1.15;white-space:normal;text-align:center}.gb svg{width:24px;height:24px}header [data-c=KOMUT],body.kur header [data-c=KUR]{display:flex}
+#tabs{height:44px;margin-right:138px}#tabs div{flex:0 1 auto;max-width:210px}#tabs button.nm{flex:1 1 auto}
+#qk{display:flex;position:absolute;top:0;right:0;width:138px;height:44px;background:var(--pan);border-bottom:1px solid var(--line);border-left:1px solid var(--line)}#qk button{flex:1;border:0;background:none;padding:0;display:grid;place-content:center}#qk svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}#qk button:active{color:var(--red)}
+#cmd{padding:7px 10px 8px}#msg{height:auto;max-height:40px;white-space:normal;overflow:hidden}
+#cmd form{overflow:visible}#cmd button,#in{height:44px}#cmd #ok,#cmd #esc{min-width:62px}#cmd #ok{border-color:var(--red);color:var(--red);font-weight:600}
+#row2{display:flex;gap:6px;margin-top:6px;overflow-x:auto;scrollbar-width:none}#row2:not(:has(button:not([hidden]))){display:none}#row2 button{flex:none}#keys .ar{width:44px;padding:0;font-size:19px}#snb{display:block}#cmd #snaps button{height:42px}
+body.pick #in,body.pick #tg>:not(#ocyc),body:not(.run) #keys,body:not(.run) #tg,body.typ #tg,body:not(.typ) #keys .ch{display:none}body.pick #ok,body.pick #esc{flex:1}
+body.kmini #cmd{margin-bottom:0}body.kmini:not(.run) #msg,body.kmini:not(.run) #f,body.kmini:not(.run) #row2{display:none}body.kmini.sn.run:not(.pick) #snaps{display:flex}body:not(.sn) #snaps{display:none}
+aside{border-left:0;border-top:1px solid var(--line)}body.pmini aside{margin:54px 0 0 10px}
+.r{min-height:46px;grid-template-columns:112px minmax(0,1fr)}.r input:not([type=checkbox]),.r select{height:38px;font-size:16px}.r input[type=checkbox],.lay input{width:22px;height:22px}.lay{min-height:46px}.acts button,.nav button{min-height:42px;padding:3px 13px}
+#ep{width:auto;height:26px;margin:-13px 0 0;align-self:start;cursor:row-resize;display:grid;place-content:center}#ep::after{content:"";width:44px;height:5px;border-radius:3px;background:var(--mut)}#ep:hover,#ep.drag{background:none}
+dialog .acts button{min-height:44px;width:100%}
+body.typ{grid-template-rows:minmax(0,1fr) auto 0 auto}body.typ aside,body.typ #ep{display:none}
+body.low.pmini.val aside{display:none}body.low header,body.low #tabs,body.low #qk,body.low #log{display:none}
+}
+/* phone on its side: properties beside the drawing, the prompt in one row */
+@media (pointer:coarse) and (min-width:640px) and (max-height:500px) and (max-width:1000px){
+body,body.pmini{grid-template:minmax(0,1fr) auto auto/minmax(0,1fr) min(var(--pw,288px),45vw);grid-template-areas:"c p" "k p" "t t"}body.pmini{grid-template-columns:minmax(0,1fr) 0}
+header .gh,header .pb{height:46px;gap:1px}.col.open .gb{inset-block-end:calc(47px + env(safe-area-inset-bottom))!important;grid-template-columns:repeat(8,minmax(0,1fr));grid-auto-rows:62px}#tabs,#qk{height:40px}
+#cmd{padding-block:4px}#msg{max-height:20px}#cmd form:not([hidden]){margin-top:3px}body.run.busy #cmd{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:6px}body.run #cmd>#log,body.run #cmd>#msg,body.run #cmd>#snaps{grid-column:1/-1}#f{width:330px}body.pick #f{width:200px}#row2{margin-top:3px}
+aside{border-top:0;border-left:1px solid var(--line)}#ep{width:26px;height:auto;margin:0 0 0 -13px;align-self:stretch;cursor:col-resize}#ep::after{width:5px;height:44px}
+}
 </style>
 <div id="ep" class="edge" role="separator" tabindex="0" aria-label="Özellikler panelinin boyutu" title="Sürükle: boyut. Çift tık: ilk hâli"></div>
 <div id="ek" class="edge" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Komut satırının boyutu" title="Sürükle: boyut. Çift tık: ilk hâli"></div>
@@ -2900,8 +2935,11 @@ const nf=(n,d=3)=>(Math.abs(n)<1e-9?0:n).toLocaleString('tr-TR',{maximumFraction
 const UM={mm:.001,cm:.01,m:1},fL=l=>nf(l)+(D.unit?' '+D.unit:''),fA=a=>D.unit?nf(a*UM[D.unit]**2,2)+' m²':nf(a,3)+' br²';
 const fM=l=>D.unit?nf(l*UM[D.unit],3)+' m':nf(l)+' br',rawL=l=>D.unit&&D.unit!=='m'?nf(l,2)+' '+D.unit:'',areaC=e=>e.t==='pl'&&!C.isRegion(e)?0:C.areaOf(e);
 /* messages: the last 200 stay, so a taller command area shows the history */
-let noteT=0;const busy=f=>document.body.classList.toggle('busy',!!(f||cmd||$('in').value||noteT));
-const log=t=>{const b=$('log'),p=document.createElement('p');p.textContent=t;b.append(p);while(b.children.length>200)b.firstChild.remove();b.scrollTop=p.offsetTop-b.offsetTop;clearTimeout(noteT);noteT=setTimeout(()=>{noteT=0;document.body.classList.remove('note');busy()},6000);document.body.classList.add('note');busy()};
+let noteT=0;const mob=matchMedia('(max-width:639px),(pointer:coarse) and (max-height:500px) and (max-width:1000px)');let touch=false,slop=1;
+/* on a phone there is no mouse and no keyboard: say so in the prompts */
+const say=t=>mob.matches?t.replace(/tıklayınca/g,'dokununca').replace(/tıkla(?![a-zçğıöşü])/g,'dokun').replace(/\s*\((Shift|Ctrl)[^)]*\)/g,'').replace('fareyi bir boşluğa ya da çizgiye getir','parmağını bas ve gezdir').replace('dokununca sabitlenir','bırakınca sabitlenir').replace('için Ctrl+Z','için yukarıdaki ↶').replace('@500,300','500;300').replace(' ya da fareyi',''):t;
+const busy=f=>document.body.classList.toggle('busy',!!(f||cmd||$('in').value||noteT));
+const log=t=>{const b=$('log'),p=document.createElement('p');p.textContent=say(t);b.append(p);while(b.children.length>200)b.firstChild.remove();b.scrollTop=p.offsetTop-b.offsetTop;clearTimeout(noteT);noteT=setTimeout(()=>{noteT=0;document.body.classList.remove('note');busy()},6000);document.body.classList.add('note');busy()};
 const tone=()=>new Set(D.ents.filter(e=>sel.has(e.id)).map(e=>e.id)),picked=()=>D.ents.filter(e=>sel.has(e.id));
 function commit(p,keep){undo.push(D);if(undo.length>80)undo.shift();redo=[];D={...D,...p};chg=true;if(!keep)sel=tone();dirty();ui();save()}
 const replace=m=>commit({ents:D.ents.map(e=>m.get(e.id)||e)}),add=l=>commit({ents:[...D.ents,...l]});
@@ -2953,7 +2991,7 @@ function paint(){limits();prep(g);g.lineWidth=1.15;
  for(const e of D.ents)if(vis(e))draw(g,e)}
 const HL='#5cb3ff';
 /* round magnifier: the same drawing, 6x, around the locked point */
-function lens(){const m=mouse,V=view,L0=Lx,R=W<520?52:78,[px,py]=S(m),left=px>W-R*2-60&&py<R*2+60,cx=left?R+12:W-R-12,cy=R+12;
+function lens(){const m=mouse,V=view,L0=Lx,R=touch?Math.min(66,H*.2):W<520?52:78,[px,py]=S(m),left=px>W-R*2-60&&py<R*2+60,cx=left?R+12:W-R-12,cy=R+12;
  o.save();o.beginPath();o.arc(cx,cy,R,0,7);o.fillStyle='#0e1012';o.fill();o.clip();o.translate(cx-W/2,cy-H/2);view={x:m.x,y:m.y,k:V.k*6};const q=R/view.k;Lx=[m.x-q,m.y-q,m.x+q,m.y+q];
  try{o.lineWidth=1.3;for(const e of D.ents)if(vis(e))draw(o,e);const r=cmd&&cmd.r;if(r&&r.prev){o.setLineDash([6,4]);for(const e of(r.prev(m)||[]).slice(0,200))draw(o,e,'#fff',true);o.setLineDash([])}
   o.lineWidth=2;cands.forEach((c,i)=>{const[x,y]=S(c),a=i===tab%cands.length;o.strokeStyle=a?'#ffd23f':'#ffd23f77';const z=a?7:4;o.strokeRect(x-z,y-z,z*2,z*2)});if(!snap){const[x,y]=S(m);o.strokeStyle='#e4e9ec';o.lineWidth=1;o.beginPath();o.moveTo(x-10,y);o.lineTo(x+10,y);o.moveTo(x,y-10);o.lineTo(x,y+10);o.stroke()}}
@@ -2966,19 +3004,22 @@ let hot=null;
 const tags=l=>{for(const t of l||[]){const[x,y]=S(t);o.font='600 13px Inter,sans-serif';o.textAlign='left';const w=o.measureText(t.t).width;o.fillStyle='#000c';o.fillRect(x-w/2-6,y-11,w+12,22);o.fillStyle='#ffb3ab';o.fillText(t.t,x-w/2,y+5)}};
 /* live values beside the cursor: distance and angle from the last point, then the coordinate */
 function cursorBox(r,m){const L=[];if(r.from){const l=dist(r.from,m);L.push(['600 14px','#ffd23f','Mesafe '+fM(l)+(rawL(l)?'  ('+rawL(l)+')':'')],['13px','#fff','Açı '+nf(C.norm(Math.atan2(m.y-r.from.y,m.x-r.from.x))*180/Math.PI,1)+'°'+(r.tip&&r.tip(m)?'   '+r.tip(m):'')])}if(guide){const f=w=>w?fM(dist(w,m)):'';L.push(['13px','#7dff9b','Referanstan '+[guide.v&&'↕ '+f(guide.v),guide.h&&'↔ '+f(guide.h)].filter(Boolean).join('  ')])}L.push(['13px','#c4ccd2','X '+nf(m.x,2)+'   Y '+nf(m.y,2)]);
- const[x,y]=S(m);o.textAlign='left';let w=0;for(const[f,,t]of L){o.font=f+' Inter,sans-serif';w=Math.max(w,o.measureText(t).width)}const h=L.length*19+7;let X=x+16,Y=y+18;if(X+w+14>W)X=Math.max(2,x-w-28);if(Y+h>H)Y=Math.max(2,y-h-30);
+ const[x,y]=S(m);o.textAlign='left';let w=0;for(const[f,,t]of L){o.font=f+' Inter,sans-serif';w=Math.max(w,o.measureText(t).width)}const h=L.length*19+7;let X=x+16,Y=y+18;if(touch)Y=y-h-32<2?y+110:y-h-32;if(X+w+14>W)X=Math.max(2,x-w-28);if(Y+h>H)Y=Math.max(2,y-h-30);
  o.fillStyle='#000d';o.fillRect(X,Y,w+14,h);L.forEach(([f,c,t],i)=>{o.font=f+' Inter,sans-serif';o.fillStyle=c;o.fillText(t,X+7,Y+17+i*19)})}
 function overlay(){if(!Lx)limits();prep(o);o.lineWidth=2.4;const P=picked();for(const e of P.length>4000?P.slice(0,4000):P)if(vis(e))draw(o,e,HL,true);
  if(measure&&measure.p){o.beginPath();for(const e of measure.p)trace(o,e);if(!measure.nf){o.fillStyle='#ff5a4c40';o.fill('evenodd')}o.strokeStyle='#ff5a4c';o.lineWidth=2;o.stroke();tags(measure.lb)}
  for(const e of gripable(P)){const n=e.v.length;o.lineWidth=1;o.strokeStyle='#fff';for(let i=0;i<(e.closed?n:n-1);i++){const[a,b]=S(e.v[i]),[c,d]=S(e.v[(i+1)%n]);if(Math.hypot(a-c,b-d)<44)continue;const[x,y]=S(midOf(e,i)),h=hot&&hot.mid&&hot.e===e&&hot.i===i;o.fillStyle=h?'#ffd23f':HL;o.beginPath();o.arc(x,y,h?6:4,0,7);o.fill();o.stroke()}
   e.v.forEach((q,i)=>{const[x,y]=S(q),h=hot&&!hot.mid&&hot.e===e&&hot.i===i,z=h?6:4;o.fillStyle=h?'#ffd23f':P.length===1&&i===vi?'#ff5a4c':HL;o.fillRect(x-z,y-z,z*2,z*2);o.strokeRect(x-z,y-z,z*2,z*2)})}
  const r=cmd&&cmd.r,m=mouse;o.lineWidth=1.3;
- if(r&&r.prev&&over){o.setLineDash([6,4]);for(const e of(r.prev(m)||[]).slice(0,700))draw(o,e,'#fff',true);o.setLineDash([])}
+ const seen=over||touch&&r&&r.k!=='num',pm=over?m:r&&r.from||lastPt;
+ if(r&&r.prev&&seen){o.setLineDash([6,4]);for(const e of(r.prev(pm)||[]).slice(0,700))draw(o,e,'#fff',true);o.setLineDash([])}
+ if(r&&r.from&&touch&&!over){const[x,y]=S(r.from);o.fillStyle='#ffd23f';o.fillRect(x-4,y-4,8,8)}
  if(r&&r.from&&over){const[a,b]=S(r.from),[x,y]=S(m);o.strokeStyle='#ffffff88';o.setLineDash([3,4]);o.beginPath();o.moveTo(a,b);o.lineTo(x,y);o.stroke();o.setLineDash([]);}
 if(r&&r.k!=='sel'&&refs.length){o.lineWidth=1.5;o.strokeStyle='#7dff9b';for(const q of refs){const[x,y]=S(q);o.beginPath();o.moveTo(x-6,y);o.lineTo(x+6,y);o.moveTo(x,y-6);o.lineTo(x,y+6);o.stroke()}
   if(guide&&over){o.setLineDash([6,5]);o.lineWidth=1.2;const[x,y]=S(m);for(const k of['v','h'])if(guide[k]){const[a,b]=S(guide[k]);o.beginPath();o.moveTo(a,b);k==='v'?o.lineTo(a,y<b?0:H):o.lineTo(x<a?0:W,b);o.stroke()}o.setLineDash([]);if(guide.hit||guide.v&&guide.h){o.lineWidth=2;o.beginPath();o.moveTo(x-6,y-6);o.lineTo(x+6,y+6);o.moveTo(x+6,y-6);o.lineTo(x-6,y+6);o.stroke()}}}
  if(r&&over&&r.k!=='sel')cursorBox(r,m);
  if(r&&r.hov&&over){const q=r.hov(raw);if(q){o.beginPath();for(const e of q.p)trace(o,e);o.strokeStyle='#ff5a4c';o.lineWidth=2;o.stroke();tags(q.lb)}}
+ if(cyc&&cyc.h){o.lineWidth=3.5;draw(o,cyc.h,'#ffd23f',true)}
  if(box){const[a,b,c,d]=box;o.fillStyle=c<a?'#3fbf7f26':'#5cb3ff26';o.strokeStyle=c<a?'#3fbf7f':HL;if(c<a)o.setLineDash([5,4]);o.fillRect(a,b,c-a,d-b);o.strokeRect(a,b,c-a,d-b);o.setLineDash([])}
  if(over&&snap&&snap.e&&!snap.e.kids){o.lineWidth=2;draw(o,snap.e,'#ffd23f99',true)}
  if(over&&r&&r.k!=='sel'&&osnap&&on.has('Büyüteç'))lens();
@@ -2995,15 +3036,26 @@ const ro=new ResizeObserver(l=>{for(const e of l){const d=docs.find(q=>q.bd===e.
 function segD(p,x,y,cl){let m=INF;const n=p.length;if(n===2)return Math.hypot(p[0]-x,p[1]-y);for(let i=0;i<(cl?n:n-2);i+=2){const j=(i+2)%n,dx=p[j]-p[i],dy=p[j+1]-p[i+1],l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((x-p[i])*dx+(y-p[i+1])*dy)/l)):0;m=Math.min(m,Math.hypot(p[i]+t*dx-x,p[i+1]+t*dy-y))}return m}
 const nearB=(b,p,t)=>p.x>=b[0]-t&&p.x<=b[2]+t&&p.y>=b[1]-t&&p.y<=b[3]+t;
 function dTo(e,p,t){if(!vis(e)||!nearB(bb(e),p,t))return INF;if(e.kids)return e.kids.reduce((m,k)=>Math.min(m,dTo(k,p,t)),INF);if(e.t==='text')return C.inside(geo(e)[0].p,p.x,p.y)?t*.9:INF;return Math.min(...geo(e).map(q=>segD(q.p,p.x,p.y,q.c)))}
-function pick(p){const t=8/view.k;let b=null,m=t;for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i],d=dTo(e,p,t);if(d<m){m=d;b=e}}
+function pick(p){const t=8*slop/view.k;let b=null,m=t;for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i],d=dTo(e,p,t);if(d<m){m=d;b=e}}
  if(!b)for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i];if(e.t==='hatch'&&vis(e)&&nearB(bb(e),p,0)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2)return e}return b}
+/* everything lying on the same spot, nearest and topmost first */
+function stack(p){const t=8*slop/view.k,L=[];for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i],d=dTo(e,p,t);if(d<t&&!locked(e))L.push([d,e])}
+ if(!L.length)return D.ents.filter(e=>e.t==='hatch'&&vis(e)&&!locked(e)&&nearB(bb(e),p,0)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2).reverse();
+ L.sort((a,b)=>a[0]-b[0]);const m=L[0][0]+3*slop/view.k;return L.filter(q=>q[0]<=m).map(q=>q[1])}
+let cyc=null,cycOn=true;try{cycOn=localStorage.getItem('secimListesi')!=='0'}catch{}
+const cycShut=()=>{if(cyc){cyc=null;$('cyc').hidden=true;req()}};
+function cycPick(i,all){const c=cyc;if(!c)return;c.i=i;sel=new Set([...c.base,...(all?c.L:[c.L[i]]).map(e=>e.id)]);vi=0;measure=null;[...$('cyc').querySelectorAll('button')].forEach((b,j)=>{const v=all?j===c.L.length:j===i;b.classList.toggle('on',v);b.ariaSelected=String(v)});ui();req()}
+/* the nearest one is already selected; the list changes the choice and never has to be answered */
+function cycShow(L,base,x,y){cyc={L:L=L.slice(0,30),base,i:0,h:null};const box=$('cyc'),mk1=(e,j)=>{const b=document.createElement('button');b.type='button';b.role='option';if(e){const i=document.createElement('i'),s=document.createElement('span'),v=document.createElement('output'),a=areaC(e),l=C.lenOf(e);i.style.background=colour(e);s.textContent=(e.nm||TN[e.t])+(e.t==='grp'?' '+e.name:e.t==='text'?' “'+e.s.slice(0,20)+'”':'')+' · '+e.lay;s.title=s.textContent;v.textContent=a?fA(a):l?fM(l):'';b.append(i,s,v);b.onpointerenter=()=>{if(cyc){cyc.h=e;req()}};b.onpointerleave=()=>{if(cyc){cyc.h=null;req()}};b.onclick=()=>{cycPick(j);cycShut()}}else{b.append(document.createElement('i'),'Hepsini seç');b.firstChild.style.visibility='hidden';b.onclick=()=>{cycPick(-1,1);cycShut()}}return b};
+ const p=document.createElement('p');p.textContent='Burada '+L.length+' nesne var, hangisi?';box.replaceChildren(p,...L.map(mk1),mk1(null));box.hidden=false;cycPick(0);
+ const st=$('stage').getBoundingClientRect(),c=ct.getBoundingClientRect(),k=$('cmd').getBoundingClientRect(),H1=Math.min(st.bottom,k.height&&k.top>st.top?k.top:st.bottom)-st.top,X=c.left-st.left+x,Y=c.top-st.top+y,w=box.offsetWidth,q=box.offsetHeight,g=touch?34:16;let u=X+g,z=Y+g;if(u+w>st.width-6)u=X-g-w;if(u<6)u=Math.max(6,Math.min(X-w/2,st.width-w-6));if(z+q>H1-6)z=Y-g-q<40?H1-q-6:Y-g-q;box.style.left=u+'px';box.style.top=Math.max(40,z)+'px';box.scrollTop=0}
 function region(p){let b=null,m=1/0;const f=e=>{if(!vis(e)||!nearB(bb(e),p,0))return;if(e.kids){e.kids.forEach(f);return}if(C.isRegion(e)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2){const a=C.areaOf(e);if(a<m){m=a;b=e}}};D.ents.forEach(f);return b}
 const SN=[['Köşe','M5 5h14v14H5z','Çizgi ve polyline uçları'],['Orta','M12 5l8 14H4z','Kenarın ortası'],['Kesişim','M5 5l14 14M19 5 5 19','İki çizginin kesiştiği yer'],['Merkez','M12 4a8 8 0 1 0 .01 0z','Daire ve yay merkezi'],['Çeyrek','M12 3l9 9-9 9-9-9z','Dairenin 0/90/180/270° noktaları'],['Dik','M5 4v15h15M5 12h7v7','Önceki noktadan çizgiye dik'],['En yakın','M5 5h14L5 19h14z','Çizginin üstünde herhangi bir yer'],['Büyüteç','M10 4a6 6 0 1 0 .01 0zM14.500 14.500 20 20','Nokta seçerken köşede büyütülmüş görüntü']];
 let on=new Set(['Köşe','Orta','Kesişim','Merkez','Büyüteç']);try{const v=JSON.parse(localStorage.getItem('yakala2'));if(Array.isArray(v))on=new Set(v)}catch{}
 /* Everything in reach is scored in pixels: corners of free-standing objects beat ends inside blocks (stone joints),
    which win only when pointed at closely; while picking a base point the selected objects come first. Tab steps through the list. */
 let cands=[],tab=0,tabAt=null;const TW={Köşe:1,Kesişim:1.3,Merkez:1.5,Orta:1.6,Çeyrek:1.6,Dik:1.6,'En yakın':1};
-function snapTo(p,extra,from,skip,own){const t=14/view.k,k=view.k;let host=null,grp=false,mine=false;const L=[],segs=[],T=(q,n)=>{if(!on.has(n))return;const d=dist(q,p);if(d<t)L.push({x:q.x,y:q.y,t:n,e:host,s:(d*k*TW[n]+(grp?9:0))*(mine?.35:1)})};
+function snapTo(p,extra,from,skip,own){const t=14*slop/view.k,k=view.k;let host=null,grp=false,mine=false;const L=[],segs=[],T=(q,n)=>{if(!on.has(n))return;const d=dist(q,p);if(d<t)L.push({x:q.x,y:q.y,t:n,e:host,s:(d*k*TW[n]+(grp?9:0))*(mine?.35:1)})};
  const f=e=>{if(!vis(e)||e.t==='text'||e.t==='hatch'||skip&&e.id===skip)return;if(!nearB(bb(e),p,t))return;if(e.kids){e.kids.forEach(f);return}
   if(e.v){const n=e.v.length;for(let i=0;i<n;i++){const a=e.v[i],b=e.v[(i+1)%n];T(a,'Köşe');if(i===n-1&&!e.closed)break;if(n>3000)continue;if(a.b){if(dist(a,b)<1e-12)continue;const c=C.bulgeArc(a,b,a.b),w=c.a0+c.th/2;T({x:c.x+c.r*Math.cos(w),y:c.y+c.r*Math.sin(w)},'Orta');T(c,'Merkez')}else T({x:(a.x+b.x)/2,y:(a.y+b.y)/2},'Orta')}}
   if(e.r){T(e,'Merkez');if(e.t==='arc')for(const a of[e.a0,e.a1])T({x:e.x+e.r*Math.cos(a),y:e.y+e.r*Math.sin(a)},'Köşe');else for(let i=0;i<4;i++)T({x:e.x+e.r*[1,0,-1,0][i],y:e.y+e.r*[0,1,0,-1][i]},'Çeyrek')}
@@ -3147,44 +3199,63 @@ const CMD={
 *GRIP(e,i,mid){const n=e.v.length,j=(i+1)%n,from=mid?midOf(e,i):e.v[i],mvd=new Set(mid?[i,j]:[i]);if(C.ringed(e)){if(mvd.has(0))mvd.add(n-1);else if(mvd.has(n-1))mvd.add(0)}const mv=m=>({...e,v:e.v.map((q,k)=>!mvd.has(k)?q:mid?{...q,x:q.x+m.x-from.x,y:q.y+m.y-from.y}:{...q,x:m.x,y:m.y})});
  const b=yield pt(mid?'Kenarın yeni yeri':'Köşenin yeni yeri',{from,skip:e.id,pts:e.v.filter((q,k)=>!mvd.has(k)),prev:m=>[mv(m)],tip:m=>{const t=mv(m),a=areaC(t);return a?'Alan '+fA(a):'Uzunluk '+fM(C.lenOf(t))}});if(b&&b.x!=null){const t=mv(b);replace(ids([t]));log((mid?'Kenar':'Köşe')+' taşındı. '+(areaC(t)?'Yeni alan: '+fA(areaC(t)):'Yeni uzunluk: '+fM(C.lenOf(t))))}}};
 function fin(v,c){const e=mkPl(v.map(P0),c);sel=new Set([e.id]);vi=0;add([e]);log((c?'Kapalı polyline: '+fA(C.areaOf(e)):'Polyline uzunluğu: '+fM(C.lenOf(e)))+'. Köşeleri tutup sürükleyerek düzeltebilirsin.')}
-const AL={H:'HATCH',BH:'HATCH',TARAMA:'HATCH',TR:'TRIM',KES:'TRIM',EX:'EXTEND',UZAT:'EXTEND',L:'LINE',PL:'PLINE',POLYLINE:'PLINE',REC:'RECTANG',M:'MOVE',CO:'COPY',CP:'COPY',RO:'ROTATE',SC:'SCALE',E:'ERASE',DEL:'ERASE',J:'JOIN',X:'EXPLODE',AA:'AREA',ALAN:'AREA',AREO:'AREA',DI:'DIST',MESAFE:'DIST',MEA:'MEASUREGEOM',MEASURE:'MEASUREGEOM','ÖLÇÜ':'MEASUREGEOM',OLCU:'MEASUREGEOM',RA:'RADIUS','YARIÇAP':'RADIUS',YARICAP:'RADIUS',ANG:'ANGLE','AÇI':'ANGLE',ACI:'ANGLE',HO:'QUICK',HIZLI:'QUICK',KOORDINAT:'ID',PASTE:'PASTECLIP',LAYOF:'LAYOFF',LOFF:'LAYOFF',ISO:'LAYISO',LI:'LAYISO',UNISO:'LAYUNISO',LU:'LAYUNISO',LON:'LAYON',SS:'SELECTSIMILAR',SSR:'SELECTCOLOR',RENK:'SELECTCOLOR',SSK:'SELECTBOTH',BENZER:'SELECTSIMILAR'},ACT={U:()=>doUndo(),UNDO:()=>doUndo(),REDO:()=>doRedo(),Z:()=>fit(),ZE:()=>fit(),ZOOM:()=>fit(),OPEN:()=>$('file').click(),SAVE:()=>out(),QSAVE:()=>out(),NEW:()=>newDoc(),TILE:()=>tile(),CASCADE:()=>cascade(),FULL:()=>layout('max'),COPYCLIP:()=>copyClip(),CLOSE:()=>closeDoc(act)};
-function run(n,...a){n=n.toLocaleUpperCase('en');n=AL[n]||n;if(n==='UNDO'||n==='REDO'){ACT[n]();return}if(cmd)stop();if(ACT[n]){ACT[n]();return}if(!CMD[n]||n==='GRIP'&&!a.length){log('Bilinmeyen komut: '+n+'. Örnek: L, PL, M, CO, SC, RO, E, J, AA, DI, MEA, H, TR, EX');return}if(hand)setHand(false);if(n!=='GRIP')last=n;measure=null;cmd={n,g:CMD[n](...a)};feed()}
-function feed(v){if(v&&v.x!=null)noRefs();const c=cmd,r=c.g.next(v);if(cmd!==c&&cmd)return;if(r.done)stop();else{c.r=r.value;track(...S(raw));prompt()}ui();req()}
-function stop(){noRefs();const c=cmd;cmd=null;snap=null;if(c)try{c.g.return()}catch{}prompt();ui();req()}
-function prompt(){const r=cmd&&cmd.r;$('msg').textContent=r?r.m:'Komut:';$('in').placeholder=r?(r.k==='sel'?'':r.k==='num'?'değer':'x,y · @dx,dy · mesafe'):'L, PL, M, CO, SC, AA, MEA…';$('opts').replaceChildren(...((r&&r.opts)||[]).map(([k,t])=>{const b=document.createElement('button');b.type='button';b.textContent=t+' ('+k+')';b.onclick=()=>feed(k);return b}));$('ok').hidden=$('esc').hidden=!r;busy();document.querySelectorAll('[data-c]').forEach(b=>b.classList.toggle('on',!!cmd&&cmd.n===b.dataset.c||b.dataset.c==='PAN'&&hand))}
-function enter(t){t=t.trim();if(!cmd){if(t)run(t);else if(last)run(last);return}const r=cmd.r;if(!t){feed(null);return}const K=t.toLocaleUpperCase('en');if((r.opts||[]).some(q=>q[0]===K)){feed(K);return}
+const AL={H:'HATCH',BH:'HATCH',TARAMA:'HATCH',TR:'TRIM',KES:'TRIM',EX:'EXTEND',UZAT:'EXTEND',L:'LINE',PL:'PLINE',POLYLINE:'PLINE',REC:'RECTANG',M:'MOVE',CO:'COPY',CP:'COPY',RO:'ROTATE',SC:'SCALE',E:'ERASE',DEL:'ERASE',J:'JOIN',X:'EXPLODE',AA:'AREA',ALAN:'AREA',AREO:'AREA',DI:'DIST',MESAFE:'DIST',MEA:'MEASUREGEOM',MEASURE:'MEASUREGEOM','ÖLÇÜ':'MEASUREGEOM',OLCU:'MEASUREGEOM',RA:'RADIUS','YARIÇAP':'RADIUS',YARICAP:'RADIUS',ANG:'ANGLE','AÇI':'ANGLE',ACI:'ANGLE',HO:'QUICK',HIZLI:'QUICK',KOORDINAT:'ID',PASTE:'PASTECLIP',LAYOF:'LAYOFF',LOFF:'LAYOFF',ISO:'LAYISO',LI:'LAYISO',UNISO:'LAYUNISO',LU:'LAYUNISO',LON:'LAYON',SS:'SELECTSIMILAR',SSR:'SELECTCOLOR',RENK:'SELECTCOLOR',SSK:'SELECTBOTH',BENZER:'SELECTSIMILAR'},ACT={U:()=>doUndo(),UNDO:()=>doUndo(),REDO:()=>doRedo(),Z:()=>fit(),ZE:()=>fit(),ZOOM:()=>fit(),OPEN:()=>$('file').click(),SAVE:()=>out(),QSAVE:()=>out(),NEW:()=>newDoc(),TILE:()=>tile(),CASCADE:()=>cascade(),FULL:()=>layout('max'),COPYCLIP:()=>copyClip(),CLOSE:()=>closeDoc(act),KUR:()=>$('inst').click(),KOMUT:()=>{flip('k');if(PN.k)$('in').focus()},BOX:()=>{}};
+function run(n,...a){cycShut();n=n.toLocaleUpperCase('en');n=AL[n]||n;if(n==='UNDO'||n==='REDO'){ACT[n]();return}if(n==='BOX'){if(cmd&&!boxes())stop();if(hand)setHand(false);setBox(!boxOn);if(boxOn)log('Kutu: parmağını ya da fareyi sürükle, içindekiler seçilir.');return}if(ACT[n]&&/^(ZOOM|Z|ZE)$/.test(n)&&mob.matches){fit();return}if(cmd)stop();if(ACT[n]){ACT[n]();return}if(!CMD[n]||n==='GRIP'&&!a.length){log('Bilinmeyen komut: '+n+'. Örnek: L, PL, M, CO, SC, RO, E, J, AA, DI, MEA, H, TR, EX');return}if(hand)setHand(false);if(n!=='GRIP')last=n;measure=null;cmd={n,g:CMD[n](...a)};feed()}
+function feed(v){cycShut();if(v&&v.x!=null)noRefs();const c=cmd,r=c.g.next(v);if(cmd!==c&&cmd)return;if(r.done)stop();else{c.r=r.value;track(...S(raw));prompt()}ui();req()}
+function stop(){cycShut();noRefs();const c=cmd;cmd=null;snap=null;if(c)try{c.g.return()}catch{}prompt();ui();req()}
+function prompt(){const r=cmd&&cmd.r;$('msg').textContent=r?say(r.m):'Komut:';const M=mob.matches,B=document.body.classList;B.toggle('run',!!r);B.toggle('pick',!!r&&r.k==='sel');$('in').inputMode=M&&r?'decimal':'text';for(const b of $('keys').querySelectorAll('.ar'))b.hidden=!(r&&r.k==='pt'&&r.from);$('in').placeholder=r?(r.k==='sel'?'':r.k==='num'?'değer':M?(r.noOrtho?'en ; boy':r.from?'mesafe':'x ; y'):'x,y · @dx,dy · mesafe'):'L, PL, M, CO, SC, AA, MEA…';$('opts').replaceChildren(...((r&&r.opts)||[]).map(([k,t])=>{const b=document.createElement('button');b.type='button';b.textContent=t+' ('+k+')';b.onclick=()=>feed(k);return b}));$('ok').hidden=$('esc').hidden=!r;busy();document.querySelectorAll('[data-c]').forEach(b=>b.classList.toggle('on',!!cmd&&cmd.n===b.dataset.c||b.dataset.c==='PAN'&&hand))}
+function enter(t){t=t.trim();const M=mob.matches&&cmd,r0=cmd&&cmd.r;if(M&&(t.includes(';')||r0.from&&/^-?\d+,\d+$/.test(t)))t=t.replace(/,/g,'.');if(!cmd){if(t)run(t);else if(last)run(last);return}const r=cmd.r;if(!t){feed(null);return}const K=t.toLocaleUpperCase('en');if((r.opts||[]).some(q=>q[0]===K)){feed(K);return}
  if(r.k==='num'&&!isNaN(num(t))){feed(num(t));return}
- const at=t[0]==='@',s=at?t.slice(1):t,F=r.from||{x:0,y:0};let m;if(m=/^(-?[\d.]+)\s*<\s*(-?[\d.]+)$/.exec(s)){const a=m[2]*Math.PI/180;feed({x:F.x+m[1]*Math.cos(a),y:F.y+m[1]*Math.sin(a)});return}
+ const at=t[0]==='@'||M&&r.noOrtho,s=t[0]==='@'?t.slice(1):t,F=r.from||{x:0,y:0};let m;if(m=/^(-?[\d.]+)\s*<\s*(-?[\d.]+)$/.exec(s)){const a=m[2]*Math.PI/180;feed({x:F.x+m[1]*Math.cos(a),y:F.y+m[1]*Math.sin(a)});return}
  if((m=/^(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)$/.exec(s))&&!isNaN(+m[1])&&!isNaN(+m[2])){const B=at?r.from||(cmd.n==='RECTANG'?lastPt:F):{x:0,y:0};feed(lastPt={x:B.x+ +m[1],y:B.y+ +m[2]});return}
  if(r.k==='pt'&&guide&&!!guide.v!==!!guide.h&&!isNaN(num(t))){const q=guide.v||guide.h,d=num(t);feed(lastPt=guide.v?{x:q.x,y:q.y+(mouse.y<q.y?-d:d)}:{x:q.x+(mouse.x<q.x?-d:d),y:q.y});return}
+ if(r.k==='pt'&&r.from&&!isNaN(num(t))&&touch&&!over){$('in').value=t;log('Şimdi yön için ok tuşlarından birine bas.');return}
  if(r.k==='pt'&&r.from&&!isNaN(num(t))){const a=Math.atan2(mouse.y-F.y,mouse.x-F.x),d=num(t);feed({x:F.x+d*Math.cos(a),y:F.y+d*Math.sin(a)});return}log('Anlaşılmadı: '+t)}
 let lastPt={x:0,y:0};
 function doUndo(){if(cmd){const r=cmd.r;if(r&&(r.opts||[]).some(q=>q[0]==='U')){feed('U');log('Son adım geri alındı.')}else{stop();log('Komut iptal edildi. Çizimi geri almak için bir daha bas.')}return}docUndo()}
-function docUndo(){if(!undo.length){log('Geri alınacak işlem yok.');return}redo.push(D);D=undo.pop();chg=true;back()}function doRedo(){if(cmd||!redo.length)return;undo.push(D);D=redo.pop();chg=true;back()}function back(){sel=tone();if(!D.layers[cur])cur='0';dirty();ui();save()}
+function docUndo(){if(!undo.length){log('Geri alınacak işlem yok.');return}redo.push(D);D=undo.pop();chg=true;back()}function doRedo(){if(cmd||!redo.length)return;undo.push(D);D=redo.pop();chg=true;back()}function back(){cycShut();sel=tone();if(!D.layers[cur])cur='0';dirty();ui();save()}
 /* ---- pointer and keyboard ---- */
 const ptr=new Map();let dn=null,pinch=null;const pos=e=>{const r=ct.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
 const zoom=(x,y,f)=>{const p=U(x,y);view.k=Math.min(1e8,Math.max(1e-9,view.k*f));const q=U(x,y);view.x+=p.x-q.x;view.y+=p.y-q.y;Lx=null;track(x,y);dirty()};
-ct.addEventListener('wheel',e=>{e.preventDefault();const[x,y]=pos(e);zoom(x,y,Math.exp(-Math.max(-120,Math.min(120,e.deltaMode?e.deltaY*30:e.deltaY))*.0022))},{passive:false});
-ct.addEventListener('pointerdown',e=>{ct.setPointerCapture(e.pointerId);const[x,y]=pos(e);ptr.set(e.pointerId,[x,y]);over=true;if(ptr.size===2){const[a,b]=[...ptr.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),x:(a[0]+b[0])/2,y:(a[1]+b[1])/2};dn=box=null;return}
- if(e.button===2)return;track(x,y);dn={x,y,b:e.button,pan:e.button===1||hand,vx:view.x,vy:view.y,shift:e.shiftKey};if(e.button===1)e.preventDefault();
- if(!cmd&&!dn.pan){const q=gripAt(x,y,e.pointerType==='touch'?20:11);if(q){if(!q.mid&&sel.size===1)vi=q.i;hot=null;dn.grip=1;run('GRIP',q.e,q.i,q.mid)}}req()});
-ct.addEventListener('pointermove',e=>{const[x,y]=pos(e);if(ptr.has(e.pointerId))ptr.set(e.pointerId,[x,y]);over=true;if(pinch&&ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]),mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;view.x-=(mx-pinch.x)/view.k;view.y+=(my-pinch.y)/view.k;zoom(mx,my,d/pinch.d);pinch={d,x:mx,y:my};return}
- if(dn&&dn.pan){view.x=dn.vx-(x-dn.x)/view.k;view.y=dn.vy+(y-dn.y)/view.k;Lx=null;track(x,y);dirty();return}track(x,y);hot=!cmd&&!dn&&!hand?gripAt(x,y):null;if(dn&&(!cmd||cmd.r.k==='sel'&&!cmd.r.raw)&&Math.hypot(x-dn.x,y-dn.y)>5)box=[dn.x,dn.y,x,y];req()});
-const up=e=>{ptr.delete(e.pointerId);if(pinch){if(!ptr.size)pinch=null;return}if(!dn||e.type==='pointercancel'){dn=box=null;return}const d=dn,[x,y]=pos(e);dn=null;if(d.pan)return;track(x,y);
- if(d.grip){if(Math.hypot(x-d.x,y-d.y)>5)feed({...mouse});return}
- if(box){const l=boxSel(box);box=null;for(const q of l)d.shift?sel.delete(q.id):sel.add(q.id);vi=0;measure=null;log(sel.size+' nesne seçili.');ui();req();return}
+ct.addEventListener('wheel',e=>{cycShut();e.preventDefault();const[x,y]=pos(e);zoom(x,y,Math.exp(-Math.max(-120,Math.min(120,e.deltaMode?e.deltaY*30:e.deltaY))*.0022))},{passive:false});
+/* touch: a tap acts where it lands. A press that moves or rests lifts the point above the finger so it stays visible, letting go places it.
+   With nothing to place one finger pans, a long press or the box button draws a selection box; two fingers always pan and zoom. */
+const LIFT=58,aims=()=>cmd&&(cmd.r.k!=='sel'||cmd.r.hov),boxes=()=>!cmd||cmd.r.k==='sel'&&!cmd.r.raw;let hold=0,boxOn=false;const setBox=v=>{boxOn=v;const b=$('bar').querySelector('[data-c=BOX]');b&&b.classList.toggle('on',v)};
+const lift=()=>{if(dn&&!dn.lift){dn.lift=LIFT;slop=1.15}};
+ct.addEventListener('pointerdown',e=>{cycShut();ct.setPointerCapture(e.pointerId);const[x,y]=pos(e);ptr.set(e.pointerId,[x,y]);touch=e.pointerType==='touch';slop=touch?1.7:1;clearTimeout(hold);over=!touch||!!aims();
+ if(ptr.size===2){const[a,b]=[...ptr.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),x:(a[0]+b[0])/2,y:(a[1]+b[1])/2};const g=dn&&dn.grip;dn=box=null;if(touch){over=false;noRefs();snap=null;if(g)stop()}req();return}
+ if(e.button===2)return;track(x,y);dn={x,y,b:e.button,pan:e.button===1||hand,vx:view.x,vy:view.y,shift:e.shiftKey,t:touch};if(e.button===1)e.preventDefault();
+ if(!cmd&&!dn.pan&&!boxOn){const q=gripAt(x,y,touch?18:11);if(q){if(!q.mid&&sel.size===1)vi=q.i;hot=null;dn.grip=1;over=true;run('GRIP',q.e,q.i,q.mid)}}
+ if(touch&&!dn.pan&&!dn.grip){const d=dn;if(aims())hold=setTimeout(()=>{if(dn===d){lift();track(d.x,d.y-LIFT);req()}},350);else if(boxes()){if(boxOn)d.bx=1;else hold=setTimeout(()=>{if(dn===d&&!d.pan){d.bx=1;box=[d.x,d.y,d.x,d.y];try{navigator.vibrate&&navigator.vibrate(12)}catch{}log('Kutu: parmağını sürükle, içindekiler seçilir.');req()}},450)}}
+ req()});
+ct.addEventListener('pointermove',e=>{let[x,y]=pos(e);if(ptr.has(e.pointerId))ptr.set(e.pointerId,[x,y]);if(e.pointerType!=='touch'){if(touch){touch=false;slop=1}over=true}if(pinch&&ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]),mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;view.x-=(mx-pinch.x)/view.k;view.y+=(my-pinch.y)/view.k;zoom(mx,my,d/pinch.d);pinch={d,x:mx,y:my};return}
+ if(touch&&!dn)return;
+ if(dn&&dn.t&&!dn.pan&&!dn.bx){if(!dn.lift&&Math.hypot(x-dn.x,y-dn.y)<9)return;if(aims()){clearTimeout(hold);lift();y-=LIFT}else{clearTimeout(hold);dn.pan=true;over=false}}
+ if(dn&&dn.pan){view.x=dn.vx-(x-dn.x)/view.k;view.y=dn.vy+(y-dn.y)/view.k;Lx=null;track(x,y);dirty();return}track(x,y);hot=!cmd&&!dn&&!hand?gripAt(x,y):null;if(dn&&boxes()&&Math.hypot(x-dn.x,y-dn.y)>5)box=[dn.x,dn.y,x,y];req()});
+const up=e=>{ptr.delete(e.pointerId);clearTimeout(hold);if(pinch){if(!ptr.size)pinch=null;return}if(!dn||e.type==='pointercancel'){const g=dn&&dn.grip&&touch;dn=box=null;if(touch)over=false;if(g)stop();req();return}const d=dn,[x,y0]=pos(e),y=y0-(d.lift||0);dn=null;if(d.pan)return;track(x,y);if(d.t)over=false;
+ if(d.grip){if(d.lift||Math.hypot(x-d.x,y-d.y)>5)feed({...mouse});return}
+ if(box){const l=boxSel(box);box=null;if(d.t)setBox(false);for(const q of l)d.shift?sel.delete(q.id):sel.add(q.id);vi=0;measure=null;log(sel.size+' nesne seçili.');ui();req();return}
  if(cmd&&(cmd.r.k!=='sel'||cmd.r.raw)){lastPt={...mouse};feed({...mouse,sh:e.shiftKey});return}
- const h=pick(raw);if(h&&locked(h)){log('“'+h.lay+'” katmanı kilitli.');return}if(h){if(d.shift||cmd&&sel.has(h.id))sel.delete(h.id);else sel.add(h.id);if(!cmd&&!d.shift&&e.pointerType!=='touch'&&sel.size>1&&!e.ctrlKey){}}else if(!cmd)sel.clear();vi=0;measure=null;ui();req()};
+ const L=cycOn?stack(raw):[],h=L[0]||pick(raw);if(h&&locked(h)){log('“'+h.lay+'” katmanı kilitli.');return}if(L.length>1&&!d.shift&&!((cmd||d.t)&&sel.has(h.id))){cycShow(L,new Set(sel),x,y);return}if(h){if(d.shift||(cmd||d.t)&&sel.has(h.id))sel.delete(h.id);else sel.add(h.id)}else if(!cmd)sel.clear();vi=0;measure=null;ui();req()};
 ct.addEventListener('pointerup',up);ct.addEventListener('pointercancel',up);ct.addEventListener('pointerleave',()=>{over=false;req()});
-ct.addEventListener('contextmenu',e=>{e.preventDefault();enter('')});
+ct.addEventListener('contextmenu',e=>{e.preventDefault();if(!touch)enter('')});
 ct.addEventListener('auxclick',e=>e.preventDefault());
-const esc=()=>{$('in').value='';if(cmd){stop();log('İptal edildi.')}else{sel.clear();measure=null;box=null;ui();req()}};
-addEventListener('keydown',e=>{if($('ask').open)return;if(e.key==='Tab'&&!e.ctrlKey&&cands.length>1&&over){e.preventDefault();const p=S(raw);tab=(tab+(e.shiftKey?cands.length-1:1))%cands.length;tabAt=p;track(...p);req();return}const t=e.target,own=t===$('in'),field=!own&&/INPUT|SELECT|TEXTAREA/.test(t.tagName);if(e.key==='Escape'){if(field)t.blur();esc();return}if(e.key==='F3'){e.preventDefault();tog('osnap');return}if(e.key==='F8'){e.preventDefault();tog('ortho');return}if(e.key==='F11'){e.preventDefault();tog('otrack');return}if(field)return;
+const esc=()=>{cycShut();$('in').value='';if(cmd){stop();log('İptal edildi.')}else{sel.clear();measure=null;box=null;ui();req()}};
+addEventListener('keydown',e=>{if($('ask').open)return;if(e.key==='Tab'&&!e.ctrlKey&&cyc){e.preventDefault();const n=cyc.L.length;cycPick(((cyc.i<0?0:cyc.i)+(e.shiftKey?n-1:1))%n);return}if(e.key==='Tab'&&!e.ctrlKey&&cands.length>1&&over){e.preventDefault();const p=S(raw);tab=(tab+(e.shiftKey?cands.length-1:1))%cands.length;tabAt=p;track(...p);req();return}const t=e.target,own=t===$('in'),field=!own&&/INPUT|SELECT|TEXTAREA/.test(t.tagName);if(e.key==='Escape'){if(field)t.blur();esc();return}if(e.key==='F3'){e.preventDefault();tog('osnap');return}if(e.key==='F8'){e.preventDefault();tog('ortho');return}if(e.key==='F11'){e.preventDefault();tog('otrack');return}if(field)return;
  const k=e.key.toLowerCase();if(e.ctrlKey||e.metaKey){if(k==='z'){e.preventDefault();e.shiftKey?doRedo():doUndo()}else if(k==='y'){e.preventDefault();doRedo()}else if(k==='s'){e.preventDefault();out()}else if(k==='1'||k==='9'){e.preventDefault();flip(k==='1'?'p':'k')}else if(k==='o'){e.preventDefault();$('file').click()}else if(k==='c'&&!$('in').value&&!String(getSelection())&&sel.size){e.preventDefault();copyClip()}else if(k==='v'&&clip&&!$('in').value){e.preventDefault();run('PASTECLIP')}else if(e.key==='Tab'||e.key==='F6'){e.preventDefault();step(e.shiftKey?-1:1)}else if(k==='a'&&!$('in').value){e.preventDefault();sel=new Set(D.ents.filter(q=>vis(q)&&!locked(q)).map(q=>q.id));ui();req()}return}
  if(e.key==='Delete'&&!$('in').value&&!cmd){run('ERASE');return}if(e.key===' '&&(own||t===document.body)){e.preventDefault();const v=$('in').value;$('in').value='';enter(v);return}if(e.key==='Enter'&&t===document.body){e.preventDefault();enter('');return}if(!own&&e.key.length===1&&t.tagName!=='BUTTON'){busy(1);$('in').focus()}});$('in').addEventListener('input',()=>busy());
 document.addEventListener('change',e=>{if(e.target.matches('input[type=checkbox],input[type=color],select'))e.target.blur()});
 $('f').addEventListener('submit',e=>{e.preventDefault();const v=$('in').value;$('in').value='';enter(v)});$('ok').onclick=()=>{const v=$('in').value;$('in').value='';enter(v)};$('esc').onclick=esc;
 function tog(i){if(i==='osnap')osnap=!osnap;else if(i==='otrack'){otrack=!otrack;noRefs();try{localStorage.setItem('referans',otrack?'1':'0')}catch{}log(otrack?'Referans açık: bir köşenin üstünde kısa bekle, oradan dik ve yatay çizgi çıkar.':'Referans kapalı.')}else ortho=!ortho;$('otrack').classList.toggle('on',otrack);$('otrack').ariaPressed=otrack;$('osnap').classList.toggle('on',osnap);$('ortho').classList.toggle('on',ortho);$('osnap').ariaPressed=osnap;snapUi();$('ortho').ariaPressed=ortho}$('osnap').onclick=()=>tog('osnap');$('ortho').onclick=()=>tog('ortho');$('otrack').onclick=()=>{$('otrack').blur();tog('otrack')};$('otrack').classList.toggle('on',otrack);$('osnap').classList.add('on');
+{const b=$('ocyc'),f=()=>{b.classList.toggle('on',cycOn);b.ariaPressed=String(cycOn)};f();b.onclick=()=>{b.blur();cycOn=!cycOn;cycShut();try{localStorage.setItem('secimListesi',cycOn?'1':'0')}catch{}f();log(cycOn?'Seçim listesi açık: üst üste nesnelerde hangisini istediğini sorar.':'Seçim listesi kapalı: en yakındaki, üst üsteyse en üstteki seçilir.')}}
+{const K=$('keys'),mkB=(t,c,l,f)=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.className=c;b.ariaLabel=l;b.onclick=f;K.append(b)};
+ for(const[t,l,x,y]of[['←','Sola',-1,0],['↑','Yukarı',0,1],['↓','Aşağı',0,-1],['→','Sağa',1,0]])mkB(t,'ar',l,()=>{const r=cmd&&cmd.r,d=num($('in').value.trim().replace(',','.'));if(!r||!r.from)return;if(!$('in').value.trim()||isNaN(d)){log('Önce mesafeyi yaz, sonra yön okuna bas.');$('in').focus();return}$('in').value='';$('in').blur();feed(lastPt={x:r.from.x+x*d,y:r.from.y+y*d})});
+ for(const t of['@',';','<','-'])mkB(t,'ch',t,()=>{const i=$('in');i.setRangeText(t,i.selectionStart,i.selectionEnd,'end')});
+ /* keep the phone keyboard open while its buttons are used */
+ $('cmd').addEventListener('pointerdown',e=>{if(e.target.closest('button')&&document.activeElement===$('in'))e.preventDefault()});$('cmd').addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault()});
+ $('in').addEventListener('focus',()=>document.body.classList.add('typ'));$('in').addEventListener('blur',()=>document.body.classList.remove('typ'));
+ $('snb').onclick=()=>{$('snb').ariaExpanded=String(document.body.classList.toggle('sn'))};
+ for(const i of['ok','esc'])$(i).addEventListener('click',()=>{if(mob.matches&&!$('in').value)$('in').blur()});$('f').addEventListener('submit',()=>{if(mob.matches&&!$('in').value)$('in').blur()})}
 function snapUi(){$('snaps').classList.toggle('off',!osnap);for(const b of $('snaps').children){const v=on.has(b.dataset.s);b.classList.toggle('on',v);b.ariaPressed=v}}
 $('snaps').innerHTML=SN.map(([n,d,h])=>`<button type="button" data-s="${n}" title="${h}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${n}</button>`).join('');
 $('snaps').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;b.blur();const n=b.dataset.s;if(!osnap){tog('osnap');on.add(n)}else on.has(n)?on.delete(n):on.add(n);try{localStorage.setItem('yakala2',JSON.stringify([...on]))}catch{}snapUi();req()};snapUi();
@@ -3199,23 +3270,25 @@ const TB=[[['OPEN','Aç','M3 6h6l2 2h10v11H3z','DWG veya DXF aç (Ctrl+O)'],['SA
 [['UNDO','Geri','M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3','Ctrl+Z'],['REDO','İleri','M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h3','Ctrl+Y'],['PAN','Kaydır','M8 13V6a1.5 1.5 0 0 1 3 0v5V4a1.5 1.5 0 0 1 3 0v7V6a1.5 1.5 0 0 1 3 0v9a6 6 0 0 1-11 3l-3-5a1.5 1.5 0 0 1 3-1z','Orta fare tuşu da kaydırır'],['ZOOM','Sığdır','M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5','Z']]];
 /* icons by command; groups stay open while they fit, then fold into one button with a menu, least used first */
 const TI=Object.fromEntries([...TB.flat(),['SELECTBOTH','Katman + renk','M4 4h7v7H4zM13 13h7v7h-7zM15 4h5v5M4 15v5h5','SSK: aynı katman ve aynı renktekileri seçer'],['RADIUS','Yarıçap','M12 4a8 8 0 1 0 .01 0zM12 12l6-5M12 12h.01','RA: daire ya da yayın yarıçapı, çapı, boyu'],['ANGLE','Açı','M20 19H4L16 5M11 19a8 8 0 0 0-2.500-5.500','ANG: iki çizgi arasındaki açı'],['QUICK','Hızlı ölçü','M4 4v16M20 4v16M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3','HO: fareyle gezerken boşluğu ve uzunluğu gösterir'],['ID','Koordinat','M12 3v18M3 12h18M12 8a4 4 0 1 0 .01 0z','ID: noktanın X ve Y değeri'],
- ['COPYCLIP','Kopyala','M8 4h8v3H8zM8 5H5v16h14V5h-3M8 12h8M8 16h5','Ctrl+C: başka çizime taşımak için kopyalar'],['PASTECLIP','Yapıştır','M8 4h8v3H8zM8 5H5v16h14V5h-3M12 10v7M9 14l3 3 3-3','Ctrl+V: kopyalananı bu çizime koyar'],['HATCH','Hatch','M4 4h16v16H4zM4 12l8-8M4 20 20 4M12 20l8-8','H: kapalı alanı tarar, desen ve ölçek sağdan'],['TRIM','Trim','M12 3v5M12 16v5M3 12h9M14 9.500l5 5M19 9.500l-5 5','TR: çizginin fazla parçasını en yakın kesişimden keser'],['EXTEND','Extend','M20 4v16M3 12h7M12 12h.01M14 12h3M14 9l3 3-3 3','EX: çizgiyi önündeki sınıra kadar uzatır'],['TILE','Yan yana','M3 4h8v16H3zM13 4h8v7h-8zM13 13h8v7h-8z','Açık çizimleri pencerelerde yan yana dizer'],['CASCADE','Üst üste','M3 3h12v10H3zM8 13v4h12V7h-5M12 17v4h9V11h-1','Pencereleri kademeli dizer'],['FULL','Tek pencere','M3 4h18v16H3zM3 8h18','Seçili çizimi bütün alana yayar']].map(t=>[t[0],t]));
+ ['COPYCLIP','Kopyala','M8 4h8v3H8zM8 5H5v16h14V5h-3M8 12h8M8 16h5','Ctrl+C: başka çizime taşımak için kopyalar'],['PASTECLIP','Yapıştır','M8 4h8v3H8zM8 5H5v16h14V5h-3M12 10v7M9 14l3 3 3-3','Ctrl+V: kopyalananı bu çizime koyar'],['HATCH','Hatch','M4 4h16v16H4zM4 12l8-8M4 20 20 4M12 20l8-8','H: kapalı alanı tarar, desen ve ölçek sağdan'],['TRIM','Trim','M12 3v5M12 16v5M3 12h9M14 9.500l5 5M19 9.500l-5 5','TR: çizginin fazla parçasını en yakın kesişimden keser'],['EXTEND','Extend','M20 4v16M3 12h7M12 12h.01M14 12h3M14 9l3 3-3 3','EX: çizgiyi önündeki sınıra kadar uzatır'],['BOX','Kutuyla seç','M4 4h3M10 4h4M17 4h3v3M20 10v4M20 17v3h-3M14 20h-4M7 20H4v-3M4 14v-4M4 7V4','Parmağını sürükleyerek kutu çiz, içindekiler seçilir'],['KOMUT','Komut yaz','M3 5h18v14H3zM7 10l3 2-3 2M12 15h5','Komut satırını açar, kapatır'],['KUR','Telefona kur','M7 2h10v20H7zM12 7v7M9 11l3 3 3-3M11 19h2','Uygulamayı kurar'],['TILE','Yan yana','M3 4h8v16H3zM13 4h8v7h-8zM13 13h8v7h-8z','Açık çizimleri pencerelerde yan yana dizer'],['CASCADE','Üst üste','M3 3h12v10H3zM8 13v4h12V7h-5M12 17v4h9V11h-1','Pencereleri kademeli dizer'],['FULL','Tek pencere','M3 4h18v16H3zM3 8h18','Seçili çizimi bütün alana yayar']].map(t=>[t[0],t]));
 TI.NEW[3]='Yeni boş çizim açar';TI.OPEN[3]='DWG veya DXF aç, birkaç dosya birden seçilebilir (Ctrl+O)';TI.DIST[3]='DI: iki nokta arası, Zincir ile art arda';TI.AREA[3]='AA: alan ve çevre, Boşluk düş ile net alan';
-const GR=[['Dosya',['OPEN','SAVE','NEW','UNDO','REDO','ZOOM']],['Çizim',['LINE','PLINE','RECTANG','HATCH']],['Düzenle',['MOVE','COPY','SCALE','ROTATE','ERASE','TRIM','EXTEND','JOIN','EXPLODE','COPYCLIP','PASTECLIP']],['Ölçü',['DIST','AREA','QUICK','RADIUS','ANGLE','ID']],['Seç',['SELECTSIMILAR','SELECTCOLOR','SELECTBOTH']],['Katman',['LAYISO','LAYUNISO','LAYOFF','LAYON']],['Pencere',['TILE','CASCADE','FULL','PAN']]],FOLD=[5,4,6,2,3,1,0];
+const GR=[['Dosya',['OPEN','SAVE','NEW','UNDO','REDO','ZOOM','KUR']],['Çizim',['LINE','PLINE','RECTANG','HATCH']],['Düzenle',['MOVE','COPY','SCALE','ROTATE','ERASE','TRIM','EXTEND','JOIN','EXPLODE','COPYCLIP','PASTECLIP']],['Ölçü',['DIST','AREA','QUICK','RADIUS','ANGLE','ID']],['Seç',['SELECTSIMILAR','SELECTCOLOR','SELECTBOTH','BOX']],['Katman',['LAYISO','LAYUNISO','LAYOFF','LAYON']],['Pencere',['TILE','CASCADE','FULL','PAN','KOMUT']]],FOLD=[5,4,6,2,3,1,0];
 const svg=d=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-$('bar').innerHTML=GR.map(([n,l])=>`<div class="grp" role="group" aria-label="${n}"><button type="button" class="gh" aria-haspopup="true" aria-expanded="false">${svg(TI[l[0]][2])}<span>${n} ▾</span></button><div class="gb">${l.map(c=>`<button type="button" data-c="${c}" title="${TI[c][3]}">${svg(TI[c][2])}${TI[c][1]}</button>`).join('')}</div></div>`).join('');
+$('bar').innerHTML=GR.map(([n,l])=>`<div class="grp" role="group" aria-label="${n}"><button type="button" class="gh" aria-haspopup="true" aria-expanded="false">${svg(TI[l[0]][2])}<span>${n}<i> ▾</i></span></button><div class="gb">${l.map(c=>`<button type="button" data-c="${c}" title="${TI[c][3]}">${svg(TI[c][2])}${TI[c][1]}</button>`).join('')}</div></div>`).join('')+`<button type="button" class="pb" aria-expanded="false">${svg('M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M8 16v4')}<span>Özellik</span></button>`;
+$('qk').innerHTML=['UNDO','REDO','ZOOM'].map(c=>`<button type="button" data-q="${c}" aria-label="${TI[c][1]}">${svg(TI[c][2])}</button>`).join('');$('qk').onclick=e=>{const b=e.target.closest('[data-q]');if(b){b.blur();run(b.dataset.q)}};
 const shut=x=>{for(const q of $('bar').querySelectorAll('.open'))if(q!==x){q.classList.remove('open');q.firstChild.ariaExpanded='false'}};
-let barW=0;function fold(){const b=$('bar'),G=b.children;barW=b.clientWidth;shut();for(const q of G)q.classList.remove('col');for(const i of FOLD){if(b.scrollWidth<=b.clientWidth)break;G[i].classList.add('col')}}
+let barW=0;function fold(){const b=$('bar'),G=b.children;barW=b.clientWidth;shut();for(const q of G)q.classList.remove('col');for(const i of FOLD){if(!mob.matches&&b.scrollWidth<=b.clientWidth)break;G[i].classList.add('col')}}
 new ResizeObserver(()=>{if($('bar').clientWidth!==barW)fold()}).observe($('bar'));document.fonts&&document.fonts.ready.then(fold);
-$('bar').onclick=e=>{const h=e.target.closest('.gh');if(h){const q=h.parentNode;h.blur();shut(q);const v=q.classList.toggle('open');h.ariaExpanded=String(v);if(v){const m=q.lastChild,r=h.getBoundingClientRect();m.style.top=r.bottom+2+'px';m.style.left=Math.max(4,Math.min(r.left,innerWidth-m.offsetWidth-4))+'px'}return}
+$('bar').onclick=e=>{const pb=e.target.closest('.pb');if(pb){pb.blur();shut();flip('p');return}const h=e.target.closest('.gh');if(h){const q=h.parentNode;h.blur();shut(q);const v=q.classList.toggle('open');h.ariaExpanded=String(v);if(v&&!mob.matches){const m=q.lastChild,r=h.getBoundingClientRect();m.style.top=r.bottom+2+'px';m.style.left=Math.max(4,Math.min(r.left,innerWidth-m.offsetWidth-4))+'px'}return}
  const b=e.target.closest('[data-c]');if(!b)return;const c=b.dataset.c;b.blur();shut();c==='PAN'?setHand(!hand):run(c)};
 addEventListener('pointerdown',e=>{if(!e.target.closest||!e.target.closest('.grp.open'))shut()},true);$('bar').addEventListener('scroll',()=>shut());addEventListener('keydown',e=>{if(e.key==='Escape')shut()},true);
 /* ---- panel sizes, kept in this browser. closed: the prompt and the measured value show over the drawing when needed ---- */
-const PN={p:1,k:1,pw:288,ph:0,lh:36};try{const v=JSON.parse(localStorage.getItem('panel'));for(const k in PN)if(v&&typeof v[k]==='number'&&isFinite(v[k]))PN[k]=v[k]}catch{}
+const PN={},PK=()=>mob.matches?'panelTel':'panel',readPN=()=>{Object.assign(PN,mob.matches?{p:0,k:0,pw:288,ph:0,lh:20}:{p:1,k:1,pw:288,ph:0,lh:36});try{const v=JSON.parse(localStorage.getItem(PK()));for(const k in PN)if(v&&typeof v[k]==='number'&&isFinite(v[k]))PN[k]=v[k]}catch{}};readPN();
 const narrow=matchMedia('(max-width:639px)');
 function panels(keep){const b=document.body,st=b.style;st.setProperty('--pw',PN.pw+'px');PN.ph?st.setProperty('--ph',PN.ph+'px'):st.removeProperty('--ph');st.setProperty('--lh',PN.lh+'px');b.classList.toggle('pmini',!PN.p);b.classList.toggle('kmini',!PN.k);
  for(const[i,o,t,h]of[['tp',PN.p,'Özellikler','Özellikler paneli (Ctrl+1)'],['tk',PN.k,'Komut satırı','Komut satırı (Ctrl+9)']]){const e=$(i);e.textContent=t+(i==='tp'?(o?' ▸':' ◂'):(o?' ▾':' ▴'));e.title=h+(o?': kapat':': aç');e.ariaExpanded=!!o}
- if(!keep)try{localStorage.setItem('panel',JSON.stringify(PN))}catch{}}
+ const q=$('bar').querySelector('.pb');q.classList.toggle('on',!!PN.p);q.ariaExpanded=String(!!PN.p);
+ if(!keep)try{localStorage.setItem(PK(),JSON.stringify(PN))}catch{}}
 function flip(k){PN[k]=PN[k]?0:1;panels()}
 const lim=(v,a,b)=>Math.round(Math.max(a,Math.min(b,v))),sizeP=v=>{if(narrow.matches)PN.ph=lim(v,90,innerHeight*.6);else PN.pw=lim(v,200,innerWidth*.7)},sizeK=v=>PN.lh=lim(v,18,innerHeight*.5);
 for(const[id,k,get,set]of[['ep','p',()=>narrow.matches?document.querySelector('aside').offsetHeight:document.querySelector('aside').offsetWidth,sizeP],['ek','k',()=>$('log').offsetHeight,sizeK]]){const e=$(id),ax=ev=>k==='p'&&!narrow.matches?ev.clientX:ev.clientY;let d=null;
@@ -3224,7 +3297,12 @@ for(const[id,k,get,set]of[['ep','p',()=>narrow.matches?document.querySelector('a
  e.onpointerup=e.onpointercancel=()=>{if(d){d=null;e.classList.remove('drag');panels()}};
  e.ondblclick=()=>{if(k==='p'){PN.pw=288;PN.ph=0}else PN.lh=36;panels()};
  e.onkeydown=ev=>{const n={ArrowUp:1,ArrowLeft:1,ArrowDown:-1,ArrowRight:-1}[ev.key];if(n){ev.preventDefault();set(get()+n*18);panels()}}}
-$('tp').onclick=()=>{$('tp').blur();flip('p')};$('tk').onclick=()=>{$('tk').blur();flip('k')};panels(1);
+$('tp').onclick=()=>{$('tp').blur();flip('p')};$('tk').onclick=()=>{$('tk').blur();flip('k')};
+const place2=()=>{mob.matches?$('row2').append($('keys'),$('opts'),$('tg')):($('in').after($('opts')),$('esc').after($('tg')));readPN();panels(1);fold();prompt()};if(mob.matches)place2();else panels(1);mob.addEventListener('change',place2);
+/* the phone keyboard covers part of the page: use what is left. Turning the phone keeps the drawing in the middle */
+{const v=self.visualViewport,f=()=>{const b=document.body.style;if(mob.matches&&v.scale<1.05){b.setProperty('--vh',v.height+'px');document.body.classList.toggle('low',v.height<270);scrollTo(0,0)}else{b.removeProperty('--vh');document.body.classList.remove('low')}};if(v){v.addEventListener('resize',f);v.addEventListener('scroll',f);f()}
+ let w=innerWidth;addEventListener('resize',()=>{if(mob.matches&&innerWidth!==w)rescale=performance.now()+500;w=innerWidth})}
+if(matchMedia('(pointer:coarse)').matches)$('file').removeAttribute('accept');
 new MutationObserver(()=>document.body.classList.toggle('val',$('big').textContent!=='–')).observe($('big'),{childList:true,characterData:true,subtree:true});
 /* ---- properties panel ---- */
 const el=(t,p={},...k)=>{const n=Object.assign(document.createElement(t),p);n.append(...k);return n};let rid=0;
@@ -3283,15 +3361,16 @@ const openAll=async l=>{for(const f of l)await open(f);if(l.length>1)log(l.lengt
 $('file').onchange=e=>{openAll([...e.target.files]);e.target.value=''};
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();openAll([...e.dataTransfer.files])});
 /* ---- save: inside Claude a .dxf travels in a .zip, in a plain HTML file it is saved directly ---- */
-let dl=null;if(self.claude&&claude.use)claude.use('downloads').then(d=>dl=d).catch(()=>{});
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;let dl=null;if(self.claude&&claude.use)claude.use('downloads').then(d=>dl=d).catch(()=>{});
 async function out(){const from=act;if(!D.ents.length){log('Kaydedilecek nesne yok.');return}const nm=D.name.replace(/\.(dwg|dxf)$/i,'').replace(/[^\p{L}\p{N} ._-]/gu,'_').replace(/-duzenlenmis$/,'')+'-duzenlenmis';let t;try{t=new TextEncoder().encode(C.writeDxf({...D,layers:Object.fromEntries(Object.entries(D.layers).map(([n,l])=>{if(!l.iso)return[n,l];const{off,iso,...q}=l;return[n,q]}))},$('tpl').textContent))}catch(e){log('Kaydedilemedi: '+e.message);return}
  if(self.claude&&claude.use){if(!dl){log('Bu görünümde dosya kaydedilemiyor. Sayfayı bilgisayarda claude.ai üzerinden aç.');return}try{await dl.save({filename:nm+'.zip',data:C.zip(nm+'.dxf',t)});log('Kaydedildi. Zip’in içindeki .dxf dosyasını AutoCAD’de açabilirsin.');if(from===act){chg=false;save();tabsUi()}return true}catch(e){log(e.code==='declined'?'Kaydetme iptal edildi.':'Kaydedilemedi ('+(e.code||e.message)+').')}return}
+ if(IOS&&navigator.canShare){const f=new File([t],nm+'.dxf',{type:'application/dxf'});if(navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});log(nm+'.dxf hazırlandı.');if(from===act){chg=false;save();tabsUi()}return true}catch(e){if(e.name==='AbortError'){log('Kaydetme iptal edildi.');return}}}}
  const a=el('a',{href:URL.createObjectURL(new Blob([t],{type:'application/dxf'})),download:nm+'.dxf'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);log(nm+'.dxf indirildi.');chg=false;save();tabsUi();return true}
 /* ---- desktop app: install button, icon and version. The installed app always loads the published version ----
    Raise VER on every publish: people see it in the panel and in the message after an update. */
-const VER='26.12.2026-2';$('ver').textContent='Sürüm '+VER+'.';let fresh='',hv=null,started=false;
+const VER='26.12.2026-3';$('ver').textContent='Sürüm '+VER+'.';let fresh='',hv=null,started=false;
 try{const v=localStorage.getItem('surum');if(v!==VER){if(v)fresh=' Uygulama güncellendi, sürüm '+VER+'.';localStorage.setItem('surum',VER)}}catch{}
-function icon(n=256){const c=el('canvas',{width:n,height:n}),x=c.getContext('2d'),B='#191c1f',Y='#ffd21f';x.scale(n/256,n/256);x.fillStyle=B;x.beginPath();x.roundRect(6,6,244,244,46);x.fill();
+function icon(n=256,full=0){const c=el('canvas',{width:n,height:n}),x=c.getContext('2d'),B='#191c1f',Y='#ffd21f';x.scale(n/256,n/256);x.fillStyle=B;x.beginPath();full?x.rect(0,0,256,256):x.roundRect(6,6,244,244,46);x.fill();if(full){x.translate(128,128);x.scale(.8,.8);x.translate(-128,-128)}
  const P=[[44,46],[212,46],[212,98],[154,98],[154,212],[102,212],[102,98],[44,98]];x.lineJoin='miter';x.beginPath();P.forEach(p=>x.lineTo(...p));x.closePath();x.fillStyle='#1f7ae0';x.fill();x.strokeStyle=Y;x.lineWidth=9;x.stroke();
  x.lineWidth=3;x.strokeStyle=B;x.fillStyle=Y;P.forEach(([a,b],i)=>{const q=P[(i+1)%8];if(n>=128){x.beginPath();x.arc((a+q[0])/2,(b+q[1])/2,6.5,0,7);x.fill();x.stroke()}});for(const[a,b]of P){x.fillRect(a-8.5,b-8.5,17,17);x.strokeRect(a-8.5,b-8.5,17,17)}return c.toDataURL('image/png')}
 if(self.claude&&claude.use)claude.use('desktop').then(async d=>{if(!d)return;if(d.app)d.app.dock.setIcon(icon()).catch(console.error);if(!d.install)return;
@@ -3300,15 +3379,16 @@ if(self.claude&&claude.use)claude.use('desktop').then(async d=>{if(!d)return;if(
  show(await d.install.state())}).catch(console.error);
 /* on its own address: Chrome's install button, offline copy and updates (manifest.webmanifest, sw.js) */
 if(document.querySelector('link[rel=manifest]')&&'serviceWorker'in navigator){
- let ask=null,ready=false;const bar=()=>{$('app').hidden=!ask&&!ready;$('inst').textContent=ready?'Yeni sürüm hazır: yenile':'Masaüstüne kur'};
+ let ask=null,ready=false;const tel=matchMedia('(pointer:coarse)').matches,alone=matchMedia('(display-mode:standalone)').matches||navigator.standalone===true,add=IOS&&!alone;
+ const bar=()=>{const v=!!ask||ready||add;$('app').hidden=!v;document.body.classList.toggle('kur',v);$('inst').textContent=ready?'Yeni sürüm hazır: yenile':tel?'Telefona kur':'Masaüstüne kur';$('bar').querySelector('[data-c=KUR]').lastChild.textContent=ready?'Yeni sürüm':'Telefona kur'};bar();if(alone&&navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
  addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;bar()});
- addEventListener('appinstalled',()=>{ask=null;bar();log('Kuruldu. Başlat menüsünde tongCAD olarak bulursun.')});
+ addEventListener('appinstalled',()=>{ask=null;bar();log(tel?'Kuruldu. Ana ekrandaki tongCAD simgesiyle açılır.':'Kuruldu. Başlat menüsünde tongCAD olarak bulursun.')});
  const go=()=>{flush();try{sessionStorage.setItem('gorunum',JSON.stringify(views()))}catch{}location.reload()};
- $('inst').onclick=()=>{if(ready)go();else if(ask){const a=ask;ask=null;a.prompt();a.userChoice.then(bar,bar)}};
+ $('inst').onclick=()=>{if(ready)go();else if(ask){const a=ask;ask=null;a.prompt();a.userChoice.then(bar,bar)}else if(add)log('Safari’de Paylaş düğmesine bas, sonra “Ana Ekrana Ekle”yi seç.')};
  let had=!!navigator.serviceWorker.controller;let seenNew=false;
  /* a new version is in place: reload while nobody is drawing, otherwise wait for the button */
  const idle=()=>{if(ready&&document.hidden&&!cmd&&!$('in').value)go()};
- navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had){had=true;return}if(seenNew)return;seenNew=true;ready=true;bar();log('Yeni sürüm hazır. Sağ panelin altından yenile ya da uygulamayı kapatıp aç.');idle()});
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had){had=true;return}if(seenNew)return;seenNew=true;ready=true;bar();log(mob.matches?'Yeni sürüm hazır. Dosya menüsünden “Yeni sürüm”e bas ya da uygulamayı kapatıp aç.':'Yeni sürüm hazır. Sağ panelin altından yenile ya da uygulamayı kapatıp aç.');idle()});
  document.addEventListener('visibilitychange',idle);
  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(g=>{const c=()=>g.update().catch(()=>{});setInterval(c,18e5);document.addEventListener('visibilitychange',()=>{if(!document.hidden)c()})},console.error);
  try{const v=JSON.parse(sessionStorage.getItem('gorunum'));sessionStorage.removeItem('gorunum');if(v&&(v.view||v.views))hv=v}catch{}
@@ -3337,7 +3417,7 @@ function drag(d,h,k){let s=null;h.onpointerdown=e=>{if(e.button||e.target.closes
   if(!k){w.x=Math.max(-w.w+12,Math.min(88,w.x+x));w.y=Math.max(0,Math.min(100-2800/s.H,w.y+y))}else{if(k.includes('e'))w.w=Math.max(mw,Math.min(100-w.x,w.w+x));if(k.includes('s'))w.h=Math.max(mh,Math.min(100-w.y,w.h+y));if(k.includes('w')){const q=Math.max(0,Math.min(w.x+w.w-mw,w.x+x));w.w+=w.x-q;w.x=q}if(k.includes('n')){const q=Math.max(0,Math.min(w.y+w.h-mh,w.y+y));w.h+=w.y-q;w.y=q}}
   d.win=w;place()};h.onpointerup=h.onpointercancel=()=>{if(s){s=null;layNow()}}}
 function place(){$('mdi').classList.toggle('max',mode==='max');for(const d of docs){const s=d.el.style,w=d.win;s.left=w.x+'%';s.top=w.y+'%';s.width=w.w+'%';s.height=w.h+'%';s.zIndex=d.z||0;d.el.classList.toggle('act',d===act)}}
-function activate(d){if(d===act)return;if(cmd)stop();flush();if(act)act.st=getSt();act=d;putSt(d.st);d.z=++zt;d.bd.append(ct);over=false;box=dn=pinch=snap=hot=null;ptr.clear();cands=[];place();sizeUp(d);prompt();ui();dirty();layNow()}
+function activate(d){if(d===act)return;cycShut();if(cmd)stop();flush();if(act)act.st=getSt();act=d;putSt(d.st);d.z=++zt;d.bd.append(ct);over=false;box=dn=pinch=snap=hot=null;ptr.clear();cands=[];place();sizeUp(d);prompt();ui();dirty();layNow()}
 function layout(m){rescale=performance.now()+400;mode=m;place();layNow()}
 function tile(){const n=docs.length,c=Math.ceil(Math.sqrt(n)),r=Math.ceil(n/c);if(n<2)log('Tek çizim açık. Aç ile birkaç dosyayı birden seçebilirsin.');docs.forEach((d,i)=>{const y=Math.floor(i/c),k=y===r-1?n-c*(r-1):c;d.win={x:(i-y*c)*100/k,y:y*100/r,w:100/k,h:100/r}});tiled=true;layout('win')}
 function cascade(){docs.forEach((d,i)=>d.win={x:2+i%6*5,y:2+i%6*6,w:62,h:66});tiled=false;layout('win')}
@@ -3358,7 +3438,7 @@ function sample(){const R=(x,y,w,h,lay)=>({...mkPl([{x,y},{x:x+w,y},{x:x+w,y:y+h
 const loaded=load().then(({l,w})=>{let m=0;const f=e=>{m=Math.max(m,e.id||0);e.kids&&e.kids.forEach(f)};for(const q of l)q.D.ents.forEach(f);C.setUid(m+1);
  if(w){mode=w.mode==='win'?'win':'max';tiled=!!w.tiled}for(const q of l)mkDoc(q.D,{...q,win:w&&w.w&&w.w[q.id]});
  if(l.length){activate(docs.find(d=>w&&d.id===w.act)||docs[docs.length-1]);log((l.length>1?l.length+' çizimin':'Son çizimin')+' geri yüklendi.'+fresh)}
- else{const x=sample(),d=mkDoc({ents:x.e,layers:{'0':{col:7},Duvar:{col:7},Oda:{col:4},Kapı:{col:30},Yazı:{col:9}},unit:'cm',name:'Örnek çizim'});d.demo=true;activate(d);sel=new Set([x.s]);log('Örnek çizim açık. Kendi dosyan için Aç’a bas ya da dosyaları buraya sürükle.')}
+ else{const x=sample(),d=mkDoc({ents:x.e,layers:{'0':{col:7},Duvar:{col:7},Oda:{col:4},Kapı:{col:30},Yazı:{col:9}},unit:'cm',name:'Örnek çizim'});d.demo=true;activate(d);sel=new Set([x.s]);log('Örnek çizim açık. '+(mob.matches?'Kendi dosyan için Dosya, Aç.':'Kendi dosyan için Aç’a bas ya da dosyaları buraya sürükle.'))}
  prompt();ui();started=true;seen()});
 self.__cad={icon,get D(){return D},get docs(){return docs.map(d=>inDoc(d,()=>({id:d.id,name:D.name,n:D.ents.length,W,H,k:view.k,chg})))},U,S,run,enter,get sel(){return sel},open,get measure(){return measure},get snap(){return snap&&{x:snap.x,y:snap.y,t:snap.t}},get cands(){return cands.length}};
 }</script></body></html>
