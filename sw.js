@@ -1,5 +1,5 @@
 /* Uretilen dosya. Her surum butun dosyalariyla birlikte iner; hepsi inince eskisinin yerine gecer. */
-const V='tongcad-ffc6b3c0d723',FILES=["./", "cad.js", "libredwg.js", "libredwg.wasm", "manifest.webmanifest", "icon-192.png", "icon-512.png", "fonts.css", "inter.woff2", "inter-ext.woff2", "tight.woff2", "tight-ext.woff2"];
+const V='tongcad-5ba0e70dd384',FILES=["./", "cad.js", "libredwg.js", "libredwg.wasm", "manifest.webmanifest", "simge-192.png", "simge-512.png", "simge-48.png", "fonts.css", "inter.woff2", "inter-ext.woff2", "tight.woff2", "tight-ext.woff2"];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'no-cache'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('tongcad-')&&n!==V).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;

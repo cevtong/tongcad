@@ -85,6 +85,60 @@ function explode(e){if(e.t==='grp')return e.kids.map(k=>({...k,id:nid()}));
  if(e.t!=='pl')return[e];const n=e.v.length,o=[],base={lay:e.lay,col:e.col,rgb:e.rgb};for(let i=0;i<(e.closed?n:n-1);i++){const p=e.v[i],q=e.v[(i+1)%n];if(dist(p,q)<1e-12)continue;
   if(p.b){const c=bulgeArc(p,q,p.b),z=c.a0+c.th;o.push({...base,id:nid(),t:'arc',x:c.x,y:c.y,r:c.r,a0:c.th>0?c.a0:z,a1:c.th>0?z:c.a0,z:p.z})}else o.push({...base,id:nid(),t:'line',v:[{...p,b:0},{...q,b:0}]})}return o}
 
+/* ---- trim, extend, boundary search ----
+   A curve is a list of pieces {a,b} (straight) or {a,b,x,y,r,a0,th} (arc); a place on it is u = piece index + 0..1. */
+const curve=e=>{if(e.v){const n=e.v.length,o=[];for(let i=0;i<(e.closed?n:n-1);i++){const a=e.v[i],b=e.v[(i+1)%n];o.push(a.b&&dist(a,b)>1e-12?{a,b,...bulgeArc(a,b,a.b)}:{a,b})}return o}
+ const at=t=>({x:e.x+e.r*Math.cos(t),y:e.y+e.r*Math.sin(t)}),P=(a0,th)=>({a:at(a0),b:at(a0+th),x:e.x,y:e.y,r:e.r,a0,th});return e.t==='circle'?[P(0,Math.PI),P(Math.PI,Math.PI)]:e.t==='arc'?[P(e.a0,sweep(e))]:[]};
+const ptAt=(c,u)=>{const i=Math.min(c.length-1,Math.max(0,Math.floor(u))),k=c[i],t=u-i;return k.r?{x:k.x+k.r*Math.cos(k.a0+k.th*t),y:k.y+k.r*Math.sin(k.a0+k.th*t)}:{x:k.a.x+(k.b.x-k.a.x)*t,y:k.a.y+(k.b.y-k.a.y)*t}};
+/* where on piece k the point lies (0..1), or NaN; free: also beyond the ends */
+function tOn(k,q,eps,free){if(k.r){if(Math.abs(Math.hypot(q.x-k.x,q.y-k.y)-k.r)>eps)return NaN;const e=eps/k.r;let d=norm((Math.atan2(q.y-k.y,q.x-k.x)-k.a0)*Math.sign(k.th));if(d>TAU-e)d=0;const s=Math.abs(k.th);return free||d<=s+e?d/s:NaN}
+ const dx=k.b.x-k.a.x,dy=k.b.y-k.a.y,l=Math.hypot(dx,dy);if(!l)return NaN;const t=((q.x-k.a.x)*dx+(q.y-k.a.y)*dy)/l/l,o=Math.abs((q.x-k.a.x)*dy-(q.y-k.a.y)*dx)/l;return o<=eps&&(free||t>=-eps/l&&t<=1+eps/l)?t:NaN}
+/* common points of the full line/circle that each piece lies on */
+function meet(p,q){if(p.r&&!q.r)return meet(q,p);const dx=p.b.x-p.a.x,dy=p.b.y-p.a.y;
+ if(!p.r&&!q.r){const ex=q.b.x-q.a.x,ey=q.b.y-q.a.y,d=dx*ey-dy*ex;if(Math.abs(d)<1e-12*Math.hypot(dx,dy)*Math.hypot(ex,ey))return[];const t=((q.a.x-p.a.x)*ey-(q.a.y-p.a.y)*ex)/d;return[{x:p.a.x+t*dx,y:p.a.y+t*dy}]}
+ if(!p.r){const l=dx*dx+dy*dy;if(!l)return[];const t=((q.x-p.a.x)*dx+(q.y-p.a.y)*dy)/l,fx=p.a.x+t*dx,fy=p.a.y+t*dy,h=q.r*q.r-(fx-q.x)**2-(fy-q.y)**2;if(h<-1e-9*q.r*q.r)return[];const k=Math.sqrt(Math.max(0,h)/l);return[{x:fx+k*dx,y:fy+k*dy},{x:fx-k*dx,y:fy-k*dy}]}
+ const X=q.x-p.x,Y=q.y-p.y,D=Math.hypot(X,Y);if(D<1e-12||D>(p.r+q.r)*(1+1e-9)||D<Math.abs(p.r-q.r)*(1-1e-9))return[];const a=(D*D+p.r*p.r-q.r*q.r)/2/D,h=Math.sqrt(Math.max(0,p.r*p.r-a*a)),mx=p.x+a*X/D,my=p.y+a*Y/D;return[{x:mx-h*Y/D,y:my+h*X/D},{x:mx+h*Y/D,y:my-h*X/D}]}
+const epsOf=e=>{const b=bb(e);return Math.max(1e-9,(Math.hypot(b[2]-b[0],b[3]-b[1])+Math.max(Math.abs(b[0]),Math.abs(b[1]))*1e-3)*1e-7)};
+function nearU(c,p){let m=1/0,u=0;c.forEach((k,i)=>{let t;if(k.r){const s=Math.abs(k.th),d=norm((Math.atan2(p.y-k.y,p.x-k.x)-k.a0)*Math.sign(k.th));t=d<=s?d/s:d-s<TAU-d?1:0}else{const dx=k.b.x-k.a.x,dy=k.b.y-k.a.y,l=dx*dx+dy*dy;t=l?Math.max(0,Math.min(1,((p.x-k.a.x)*dx+(p.y-k.a.y)*dy)/l)):0}const d=dist(ptAt([k],t),p);if(d<m){m=d;u=i+t}});return u}
+/* the stretch u0..u1 of e as a new object; on a closed curve u1 may pass n */
+function part(e,c,u0,u1){const n=c.length;if(e.t==='circle')return{...e,id:nid(),t:'arc',a0:norm(u0*Math.PI),a1:norm(u1*Math.PI)};if(e.t==='arc'){const s=sweep(e);return{...e,id:nid(),a0:norm(e.a0+s*u0),a1:norm(e.a0+s*u1)}}
+ const v=[],z=u=>{const i=Math.floor(u)%n,k=c[i],t=u-Math.floor(u);return(k.a.z||0)+((k.b.z||0)-(k.a.z||0))*t};let u=u0;while(u<u1-1e-9){const i=Math.floor(u+1e-9),w=Math.min(i+1,u1),k=c[i%n],f=w-Math.max(u,i),q=ptAt([k],Math.max(0,u-i));v.push({x:q.x,y:q.y,z:z(Math.max(u,i)),b:k.r?Math.tan(k.th*f/4):0});u=w}
+ const i=Math.ceil(u1-1e-9)-1,q=ptAt([c[i%n]],u1-i),kz=c[i%n];v.push({x:q.x,y:q.y,z:(kz.a.z||0)+((kz.b.z||0)-(kz.a.z||0))*(u1-i),b:0});return{...e,id:nid(),v,...(e.t==='pl'?{closed:false}:{})}}
+const meets=(a,b,t)=>a[0]<=b[2]+t&&a[2]>=b[0]-t&&a[1]<=b[3]+t&&a[3]>=b[1]-t;
+const pbox=k=>k.r?[k.x-k.r,k.y-k.r,k.x+k.r,k.y+k.r]:[Math.min(k.a.x,k.b.x),Math.min(k.a.y,k.b.y),Math.max(k.a.x,k.b.x),Math.max(k.a.y,k.b.y)];
+/* trim: removes the stretch around p between the nearest crossings. {keep,cut} or a reason string */
+function trimAt(e,edges,p){const c=curve(e),n=c.length;if(!n)return'type';const cl=e.closed||e.t==='circle',eps=epsOf(e),B=bb(e),U=[],cb=c.map(pbox);
+ for(const g of edges){if(g===e||g.id===e.id||!meets(bb(g),B,eps))continue;for(const q of curve(g)){const qb=pbox(q);for(let i=0;i<n;i++){if(!meets(cb[i],qb,eps))continue;const L=meet(c[i],q);if(!q.r&&!c[i].r&&!L.length)L.push(q.a,q.b);for(const m of L){if(isNaN(tOn(q,m,eps)))continue;const t=tOn(c[i],m,eps);if(!isNaN(t))U.push(i+Math.max(0,Math.min(1,t)))}}}}
+ const u=nearU(c,p),len=lenOf(e)/n||1,d=Math.min(1e-3,eps*4/len);U.sort((a,b)=>a-b);
+ if(cl){const V=U.filter((x,i)=>!i||x-U[i-1]>d);if(V.length>1&&V[0]+n-V[V.length-1]<d)V.pop();if(V.length<2)return'cut';let j=V.findIndex(x=>x>u);const hi=j<0?V[0]+n:V[j],lo=j<0?V[V.length-1]:j?V[j-1]:V[V.length-1]-n,a=lo<0?lo+n:lo,b=lo<0?hi+n:hi;return{cut:part(e,c,a,b),keep:[part(e,c,b>=n?b-n:b,b>=n?a:a+n)]}}
+ const V=U.filter(x=>x>d&&x<n-d);if(!V.length)return'cut';const lo=Math.max(0,...V.filter(x=>x<=u)),hi=Math.min(n,...V.filter(x=>x>u)),keep=[];if(lo>0)keep.push(part(e,c,0,lo));if(hi<n)keep.push(part(e,c,hi,n));return{cut:part(e,c,lo,hi),keep}}
+/* extend: the end nearer to p grows along its own line or arc to the first edge it meets. {e,add} or a reason */
+function extendAt(e,edges,p){if(e.closed||e.t==='circle'||!(e.v||e.t==='arc'))return'type';const c=curve(e),n=c.length;if(!n)return'type';const u=nearU(c,p),c0=c.map((k,i)=>k.r?Math.abs(k.th)*k.r:dist(k.a,k.b)),L=c0.reduce((a,b)=>a+b,0);let s=0;for(let i=0;i<Math.floor(u)&&i<n;i++)s+=c0[i];s+=(u-Math.floor(u))*(c0[Math.floor(u)]||0);
+ const end=s>L/2,k0=c[end?n-1:0],k=end?k0:k0.r?{...k0,a:k0.b,b:k0.a,a0:k0.a0+k0.th,th:-k0.th}:{a:k0.b,b:k0.a},eps=epsOf(e),sz=k.r?Math.abs(k.th)*k.r:dist(k.a,k.b),lim=k.r?TAU/Math.abs(k.th):1/0;if(!sz)return'type';let best=lim-1e-6;
+ for(const g of edges){if(g===e||g.id===e.id)continue;for(const q of curve(g))for(const m of meet(k,q)){const ge=Math.max(eps,epsOf(g));if(isNaN(tOn(q,m,ge)))continue;const t=tOn(k,m,Math.max(ge,dist(m,k.b)*1e-9),true);if(t>1+eps*4/sz&&t<best)best=t}}
+ if(!(best<lim-1e-6))return'cut';
+ if(e.t==='arc'){const w=Math.abs(k.th)*best,x=w-Math.abs(k.th);return end?{e:{...e,a1:norm(e.a0+w)},add:{...e,id:nid(),a0:e.a1,a1:norm(e.a0+w)}}:{e:{...e,a0:norm(e.a1-w)},add:{...e,id:nid(),a0:norm(e.a1-w),a1:e.a0}}}
+ const q=k.r?{x:k.x+k.r*Math.cos(k.a0+k.th*best),y:k.y+k.r*Math.sin(k.a0+k.th*best)}:{x:k.a.x+(k.b.x-k.a.x)*best,y:k.a.y+(k.b.y-k.a.y)*best},v=e.v.map(w=>({...w})),i=end?v.length-1:0,o=v[i];v[i]={...o,...q};if(k.r)v[end?i-1:0].b=Math.tan((end?1:-1)*k.th*best/4);
+ const ab=k.r?Math.tan(k.th*(best-1)/4):0;return{e:{...e,v},add:{...e,id:nid(),t:'pl',closed:false,w:0,v:[{...o,b:ab},{...o,...q,b:0}]}}}
+/* boundary around p, walked along the pieces of all given curves, so separate lines work too. [{x,y}] or null */
+function enclose(list,p){const G=[];let X=0;for(const e of list)for(const{p:a,c}of geo(e)){const n=a.length;for(let i=0;i<(c?n:n-2);i+=2){const j=(i+2)%n,dx=a[j]-a[i],dy=a[j+1]-a[i+1],l=Math.hypot(dx,dy);if(l>1e-12){G.push([a[i],a[i+1],a[j],a[j+1],dx/l,dy/l,l]);X=Math.max(X,Math.abs(a[i]-p.x),Math.abs(a[i+1]-p.y))}}}
+ if(!G.length||G.length>3e5)return null;const E=Math.max(1e-9,X*1e-7),hits=[];for(const g of G){const y0=g[1]>p.y,y1=g[3]>p.y;if(y0===y1)continue;const x=g[0]+(p.y-g[1])*(g[2]-g[0])/(g[3]-g[1]);if(x>p.x)hits.push([x,g])}hits.sort((a,b)=>a[0]-b[0]);
+ const seen=new Set();for(const[x,g0]of hits.slice(0,60)){if(seen.has(g0))continue;const s0=g0[5]>0?1:-1;let g=g0,s=s0,P={x,y:p.y},v=[],first=null,done=false;
+  for(let step=0;step<4000;step++){seen.add(g);const ux=g[4]*s,uy=g[5]*s,rem=s>0?(g[2]-P.x)*ux+(g[3]-P.y)*uy:(g[0]-P.x)*ux+(g[1]-P.y)*uy;let t=rem;const ax=Math.min(P.x,P.x+ux*rem)-E,bx=Math.max(P.x,P.x+ux*rem)+E,ay=Math.min(P.y,P.y+uy*rem)-E,by=Math.max(P.y,P.y+uy*rem)+E,N=[];
+   for(const q of G){if(q===g||(q[0]<ax&&q[2]<ax)||(q[0]>bx&&q[2]>bx)||(q[1]<ay&&q[3]<ay)||(q[1]>by&&q[3]>by))continue;N.push(q);
+    const d1=(q[0]-P.x)*uy-(q[1]-P.y)*ux,d2=(q[2]-P.x)*uy-(q[3]-P.y)*ux;for(const[d,a,b]of[[d1,q[0],q[1]],[d2,q[2],q[3]]])if(Math.abs(d)<=E){const k=(a-P.x)*ux+(b-P.y)*uy;if(k>E*2&&k<t)t=k}
+    if(d1>E!==d2>E&&Math.abs(d1)>E&&Math.abs(d2)>E){const f=d1/(d1-d2),k=(q[0]+f*(q[2]-q[0])-P.x)*ux+(q[1]+f*(q[3]-q[1])-P.y)*uy;if(k>E*2&&k<t)t=k}}
+   P={x:P.x+ux*t,y:P.y+uy*t};if(first&&g===first.g&&s===first.s&&dist(P,first.P)<E*4){done=true;break}if(!first)first={g,s,P};v.push(P);
+   /* next edge: the first one clockwise from where we came */
+   const back=Math.atan2(-uy,-ux);let bd=1/0,bg=null,bs=1;for(const q of[g,...N]){const a=(P.x-q[0])*q[4]+(P.y-q[1])*q[5],o=Math.abs((P.x-q[0])*q[5]-(P.y-q[1])*q[4]);if(o>E*2||a<-E*2||a>q[6]+E*2)continue;for(const z of[1,-1]){if((z>0?q[6]-a:a)<=E*2)continue;let d=norm(back-Math.atan2(q[5]*z,q[4]*z));if(d<1e-7||d>TAU-1e-7)d=TAU;if(d<bd){bd=d;bg=q;bs=z}}}
+   if(!bg)break;g=bg;s=bs}
+  if(done&&v.length>2&&ring(v,v.length)>0&&inside(v.flatMap(q=>[q.x,q.y]),p.x,p.y))return v.filter((q,i)=>dist(q,v[(i+v.length-1)%v.length])>E)}
+ return null}
+/* ---- hatch patterns (acadiso.pat, millimetres): angle, base x,y, offset along and across, dashes ---- */
+const PAT={ANSI31:[[45,0,0,0,3.175]],ANSI37:[[45,0,0,0,3.175],[135,0,0,0,3.175]],LINE:[[0,0,0,0,3.175]],NET:[[0,0,0,0,3.175],[90,0,0,0,3.175]],BRICK:[[0,0,0,0,6.35],[90,0,0,0,12.7,6.35,-6.35],[90,6.35,0,0,12.7,-6.35,6.35]],DOTS:[[0,0,0,.79375,1.5875,0,-1.5875]]};
+const mkPat=(name,ang,k)=>({name,ang,scale:k,lines:PAT[name].map(([a,x,y,u,w,...d])=>{const t=rad(a)+ang,c=Math.cos(t),s=Math.sin(t),C=Math.cos(ang),S=Math.sin(ang);return{a:t,bx:(x*C-y*S)*k,by:(x*S+y*C)*k,ox:(u*c-w*s)*k,oy:(u*s+w*c)*k,d:d.map(q=>q*k)}})});
+const turnPat=(p,ang,k)=>{const r=ang-p.ang,f=k/p.scale,C=Math.cos(r)*f,S=Math.sin(r)*f;return{...p,ang,scale:k,lines:p.lines.map(l=>({a:l.a+r,bx:l.bx*C-l.by*S,by:l.bx*S+l.by*C,ox:l.ox*C-l.oy*S,oy:l.ox*S+l.oy*C,d:l.d.map(q=>q*f)}))}};
+
 /* ---- XCLIP: cut the parts of a block at its clipping boundary ---- */
 const convex=p=>{let s=0;const n=p.length;for(let i=0;i<n;i++){const a=p[i],b=p[(i+1)%n],c=p[(i+2)%n],k=(b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x);if(Math.abs(k)<1e-9*(dist(a,b)*dist(b,c)+1e-30))continue;if(s&&Math.sign(k)!==s)return false;s=Math.sign(k)}return s!==0};
 function cutPoly(sub,cl){const ccw=ring(cl,cl.length)>0?1:-1;let o=sub;for(let i=0;i<cl.length&&o.length;i++){const a=cl[i],b=cl[(i+1)%cl.length],S=q=>ccw*((b.x-a.x)*(q.y-a.y)-(b.y-a.y)*(q.x-a.x)),n=[];o.forEach((q,j)=>{const p=o[(j+o.length-1)%o.length],s=S(p),t=S(q);if((s>=0)!==(t>=0)){const k=s/(s-t);n.push({x:p.x+(q.x-p.x)*k,y:p.y+(q.y-p.y)*k})}if(t>=0)n.push(q)});o=n}return o}
@@ -256,5 +310,5 @@ function zip(name,data){const T=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)
  const hd=(sig,ex)=>{const a=new DataView(new ArrayBuffer(ex?46:30));let o=0;const w=(v,n)=>{n===4?a.setUint32(o,v,true):a.setUint16(o,v,true);o+=n};w(sig,4);if(ex)w(20,2);w(20,2);w(0x800,2);w(0,2);w(tm,2);w(dt,2);w(c,4);w(data.length,4);w(data.length,4);w(nm.length,2);w(0,2);return new Uint8Array(a.buffer)};
  const a=hd(0x04034b50),z=hd(0x02014b50,1),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,1,true);e.setUint16(10,1,true);e.setUint32(12,46+nm.length,true);e.setUint32(16,30+nm.length+data.length,true);return new Blob([a,nm,data,z,nm,e.buffer],{type:'application/zip'})}
 
-return{TAU,ACI,near,dist,geo,bb,grow,extents,areaV,areaOf,lenOf,lenV,flatV,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
+return{TAU,ACI,near,dist,geo,bb,grow,extents,areaV,areaOf,lenOf,lenV,flatV,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,curve,meet,tOn,trimAt,extendAt,enclose,PAT,mkPat,turnPat,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
 if(typeof module!=='undefined')module.exports=CAD;
