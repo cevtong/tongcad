@@ -3,6 +3,8 @@
    hatch {loops:[[{x,y}]],solid,pat}  point {x,y}  col: 256 = layer, 0 = block, else ACI; rgb overrides; cl: layer that gives the colour when it is not lay.
    grp {name,kids} or, for a block, grp {name,def:{kids},m}: def is shared by every insert of the block, m puts it in the drawing. Read the parts with kidsOf / kidsIn.
    ln {n,d}: own linetype (name, dash lengths) with scale ls; without it the layer's.
+   lw: own lineweight in 1/100 mm; without it the layer's.  hatch with wipe: a mask that hides what was drawn before it.
+   img {x,y,du,dv,im}: picture with its lower left corner and its two sides as vectors; im {d,h} is the embedded OLE object, {name} a file outside the drawing; shared.
    text extras: raw = MTEXT with its formatting (s is the plain text), f {n,b,i} font, wf width factor, ww box width, ew/eh size measured by AutoCAD, tw true width,
    ld line spacing [factor, exact], ob slant, mi mirrored, rh the height that absolute heights inside raw belong to. */
 const CAD=(()=>{
@@ -37,6 +39,7 @@ function geo(e){let g=G.get(e);if(g)return g;
  case'text':{const[x0,y0,x1,y1]=hook.box?hook.box(e):roughBox(e),m=textM(e),o=[];
   for(const[a,b]of[[x0,y0],[x1,y0],[x1,y1],[x0,y1]])o.push(m[0]*a+m[2]*b+m[4],m[1]*a+m[3]*b+m[5]);g=[{p:o,c:true}];break}
  case'point':g=[{p:[e.x,e.y],c:false}];break;
+ case'img':g=[{p:[e.x,e.y,e.x+e.du[0],e.y+e.du[1],e.x+e.du[0]+e.dv[0],e.y+e.du[1]+e.dv[1],e.x+e.dv[0],e.y+e.dv[1]],c:true}];break;
  default:g=[]}
  G.set(e,g);return g}
 function bb(e){let b=B.get(e);if(b)return b;b=[1/0,1/0,-1/0,-1/0];
@@ -67,11 +70,11 @@ const segLen=(p,q)=>{const d=dist(p,q);if(!p.b||d<1e-12)return d;const th=4*Math
 const lenV=(v,closed)=>{let s=0;const n=v.length;for(let i=0;i<(closed?n:n-1);i++)s+=segLen(v[i],v[(i+1)%n]);return s};
 function inside(p,x,y){let c=false;for(let i=0,j=p.length-2;i<p.length;j=i,i+=2)if((p[i+1]>y)!==(p[j+1]>y)&&x<(p[j]-p[i])*(y-p[i+1])/(p[j+1]-p[i+1])+p[i])c=!c;return c}
 const areaOf=e=>{switch(e.t){case'pl':return e.v.length>2||e.v.some(q=>q.b)?Math.abs(areaV(e.v,e.closed)):0;case'circle':return Math.PI*e.r**2;
- case'hatch':return Math.abs(e.loops.reduce((s,l,i)=>{const a=Math.abs(ring(l,l.length)),d=geo(e).filter((g,j)=>j!==i&&inside(g.p,l[0].x,l[0].y)).length;return s+(d%2?-a:a)},0));default:return 0}};
+ case'hatch':return e.wipe?0:Math.abs(e.loops.reduce((s,l,i)=>{const a=Math.abs(ring(l,l.length)),d=geo(e).filter((g,j)=>j!==i&&inside(g.p,l[0].x,l[0].y)).length;return s+(d%2?-a:a)},0));default:return 0}};
 const lenOf=e=>e.v?lenV(e.v,e.closed):e.t==='circle'?TAU*e.r:e.t==='arc'?e.r*sweep(e):0;
 /* drawn back to its start point without the closed flag: counts as closed (gap up to 0.1% of the length) */
 const ringed=e=>{if(e.t!=='pl'||e.closed||e.v.length<3)return false;const l=lenV(e.v,false);return l>0&&dist(e.v[0],e.v[e.v.length-1])<=l*1e-3};
-const isRegion=e=>(e.t==='pl'&&(e.closed||ringed(e)))||e.t==='circle'||e.t==='hatch';
+const isRegion=e=>(e.t==='pl'&&(e.closed||ringed(e)))||e.t==='circle'||e.t==='hatch'&&!e.wipe;
 function centroid(e){const p=geo(e)[0].p;let a=0,x=0,y=0;const ox=p[0],oy=p[1];for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){const X=p[j]-ox,Y=p[j+1]-oy,U=p[i]-ox,V=p[i+1]-oy,c=X*V-U*Y;a+=c;x+=(X+U)*c;y+=(Y+V)*c}return Math.abs(a)<1e-12?{x:ox,y:oy}:{x:ox+x/3/a,y:oy+y/3/a}}
 
 /* ---- affine transforms: [a,b,c,d,e,f] ---- */
@@ -89,6 +92,7 @@ function xf(e,m){const[a,b,c,d,tx,ty]=m,P=q=>({...q,x:a*q.x+c*q.y+tx,y:b*q.x+d*q
   /* a tilted up direction becomes a slant */
   if(!uni||e.ob){const k=e.mi?-1:1,t=Math.tan(e.ob||0),p=X*t-Y*k,q=Y*t+X*k,o=h?((a*p+c*q)*dx+(b*p+d*q)*dy)/w/h:0;if(Math.abs(o)>1e-6)r.ob=Math.atan(o);else delete r.ob}return r}
  case'point':return P(e);
+ case'img':{const V=q=>[a*q[0]+c*q[1],b*q[0]+d*q[1]];return{...P(e),du:V(e.du),dv:V(e.dv)}}
  case'hatch':return{...e,loops:e.loops.map(l=>l.map(P)),pat:e.pat&&{...e.pat,ang:e.pat.ang+ro,scale:e.pat.scale*s,lines:e.pat.lines.map(l=>{const q=P({x:l.bx,y:l.by}),X=Math.cos(l.a),Y=Math.sin(l.a);return{a:Math.atan2(b*X+d*Y,a*X+c*Y),bx:q.x,by:q.y,ox:a*l.ox+c*l.oy,oy:b*l.ox+d*l.oy,d:l.d.map(t=>t*s)}})}};
  case'grp':return e.def?{...e,m:M.mul(m,e.m)}:{...e,kids:e.kids.map(k=>xf(k,m))}}
  return e}
@@ -175,7 +179,7 @@ function clip(kids,R){const F=R.flatMap(q=>[q.x,q.y]),n=F.length,B0=[1/0,1/0,-1/
  const cuts=(ax,ay,bx,by)=>{const t=[];for(let i=0,j=n-2;i<n;j=i,i+=2){const dx=F[i]-F[j],dy=F[i+1]-F[j+1],q=(bx-ax)*dy-(by-ay)*dx;if(Math.abs(q)<1e-14)continue;const s=((F[j]-ax)*dy-(F[j+1]-ay)*dx)/q,u=((F[j]-ax)*(by-ay)-(F[j+1]-ay)*(bx-ax))/q;if(s>1e-9&&s<1-1e-9&&u>=0&&u<=1)t.push(s)}return t.sort((a,b)=>a-b)};
  for(const e of kids){const b=bb(e);if(b[2]<B0[0]||b[0]>B0[2]||b[3]<B0[1]||b[1]>B0[3])continue;
   if(e.t==='grp'){if(inside(F,b[0],b[1])&&![[0,1,2,1],[2,1,2,3],[2,3,0,3],[0,3,0,1]].some(q=>cuts(...q.map(i=>b[i])).length)){out.push(e);continue}const k=clip(kidsIn(e,B0),R);if(k.length)out.push({t:'grp',id:nid(),lay:e.lay,col:e.col,rgb:e.rgb,z:e.z,name:e.name,kids:k});continue}
-  if(e.t==='text'||e.t==='point'){if(inside(F,(b[0]+b[2])/2,(b[1]+b[3])/2))out.push(e);continue}
+  if(e.t==='text'||e.t==='point'||e.t==='img'){if(inside(F,(b[0]+b[2])/2,(b[1]+b[3])/2))out.push(e);continue}
   if(e.t==='hatch'){let hit=false,inn=false;for(const{p}of geo(e)){inn=inn||inside(F,p[0],p[1]);for(let i=0;i<p.length&&!hit;i+=2){const j=(i+2)%p.length;hit=cuts(p[i],p[i+1],p[j],p[j+1]).length>0}}
    if(!hit&&inn){out.push(e);continue}
    if(cvx){const l=e.loops.map(q=>cutPoly(q,R)).filter(q=>q.length>2);if(l.length)out.push({...e,loops:l});continue}
@@ -236,13 +240,37 @@ function spline(e){const c=e.controlPoints||[],p=Math.max(1,e.degree||3),k=e.kno
  if(n)o.push(f[n-1].x,f[n-1].y);return o}
 function ellipse(c,mx,my,ratio,a0,sw,sgn=1){const k=Math.max(8,Math.ceil(Math.abs(sw)/.07)),o=[];for(let j=0;j<=k;j++){const t=a0+sw*j/k,C=Math.cos(t),S=Math.sin(t)*ratio*sgn;o.push(c.x+mx*C-my*S,c.y+my*C+mx*S)}return o}
 
+/* ---- OLE objects: a compound file; pictures lie in one of its streams ---- */
+function streams(c){const D=new DataView(c.buffer,c.byteOffset,c.length),E=0xFFFFFFFA;if(c.length<1024||D.getUint32(0)!==0xD0CF11E0)return[];const ss=1<<D.getUint16(30,true),ms=1<<D.getUint16(32,true),at=n=>(n+1)*ss,fat=[],dif=[];if(ss<512||ss>4096)return[];
+ for(let i=76;i<512;i+=4)dif.push(D.getUint32(i,true));for(let n=D.getUint32(68,true),k=0;n<E&&at(n+1)<=c.length&&k++<1e4;n=D.getUint32(at(n+1)-4,true))for(let i=0;i<ss-4;i+=4)dif.push(D.getUint32(at(n)+i,true));
+ for(const n of dif)if(n<E&&at(n+1)<=c.length)for(let i=0;i<ss;i+=4)fat.push(D.getUint32(at(n)+i,true));
+ const chain=n=>{const l=[];while(n<E&&l.length<=fat.length&&at(n)<c.length){l.push(c.subarray(at(n),at(n+1)));n=fat[n]}const o=new Uint8Array(l.reduce((a,b)=>a+b.length,0));let k=0;for(const x of l){o.set(x,k);k+=x.length}return o},view=u=>new DataView(u.buffer,u.byteOffset,u.length);
+ const dr=chain(D.getUint32(48,true)),V=view(dr),mf=view(chain(D.getUint32(60,true)));let mini=new Uint8Array(0);const out=[];
+ for(let i=0;i+128<=dr.length;i+=128){const t=dr[i+66],st=V.getUint32(i+116,true),sz=V.getUint32(i+120,true);if(t===5)mini=chain(st);else if(t===2){let nm='';for(let k=0;k<V.getUint16(i+64,true)-2&&k<62;k+=2)nm+=String.fromCharCode(V.getUint16(i+k,true));let u;if(sz<4096){u=new Uint8Array(sz);for(let n=st,k=0;n<E&&k<sz;n=n*4+4<=mf.byteLength?mf.getUint32(n*4,true):E,k+=ms)u.set(mini.subarray(n*ms,Math.min((n+1)*ms,n*ms+sz-k)),k)}else u=chain(st).subarray(0,sz);out.push([nm,u])}}
+ return out}
+/* the picture inside an OLE object as a file a browser can read, or null */
+function oleImage(d){const L=streams(d),rank=n=>/Ole10Native/.test(n)?0:/CONTENTS|Package/.test(n)?1:2;L.sort((a,b)=>rank(a[0])-rank(b[0]));
+ for(const[,u]of L){const v=new DataView(u.buffer,u.byteOffset,u.length),n=u.length;for(let i=0;i<Math.min(n-60,4096);i++){
+  if(u[i]===0x89&&v.getUint32(i)===0x89504E47)return{type:'image/png',d:u.subarray(i)};if(u[i]===0xFF&&u[i+1]===0xD8&&u[i+2]===0xFF)return{type:'image/jpeg',d:u.subarray(i)};
+  const dib=o=>o+40<n&&v.getUint32(o,true)===40&&v.getUint16(o+12,true)===1&&[1,4,8,16,24,32].includes(v.getUint16(o+14,true))&&v.getInt32(o+4,true)>0&&v.getInt32(o+4,true)<4e4&&Math.abs(v.getInt32(o+8,true))<4e4;
+  if(u[i]===66&&u[i+1]===77&&dib(i+14))return{type:'image/bmp',d:u.subarray(i)};
+  if(u[i]===40&&dib(i)){const b=v.getUint16(i+14,true),c=v.getUint32(i+32,true)||(b<=8?1<<b:0),o=new Uint8Array(14+n-i),w=new DataView(o.buffer);o.set(u.subarray(i),14);o[0]=66;o[1]=77;w.setUint32(2,o.length,true);w.setUint32(10,54+c*4+(v.getUint32(i+16,true)===3?12:0),true);return{type:'image/bmp',d:o}}}}
+ return null}
+const unhex=s=>{const o=new Uint8Array(s.length>>1);for(let i=0;i<o.length;i++)o[i]=parseInt(s.substr(i*2,2),16);return o};
+const LW=[0,5,9,13,15,18,20,25,30,35,40,50,53,60,70,80,90,100,106,120,140,158,200,211];
+/* draw order tables, read from the library while the file is still open: owner -> {object: handle that gives its place} */
+function sortsOf(L,p){const out={};try{const n=L.dwg_get_num_objects(p);for(let i=0;i<n;i++){const x=L.dwg_get_object(p,i);if(L.dwg_object_get_fixedtype(x)!==715)continue;const t=L.dwg_object_to_object_tio(x),V=f=>L.dwg_dynapi_entity_data(t,f),k=V('num_ents');if(!(k>0))continue;const a=L.dwg_ptr_to_object_ref_ptr_array(V('ents'),k),b=L.dwg_ptr_to_object_ref_ptr_array(V('sort_ents'),k),m={};a.forEach((q,j)=>{m[L.dwg_ref_get_id(q)]=L.dwg_ref_get_id(b[j])});out[L.dwg_ref_get_id(V('block_owner'))]=m}}catch{}return out}
+
 /* ---- library/DXF database -> document ---- */
 function fromDb(db,isDwg){
  const layers={'0':{col:7}},blocks={},byHandle={},skip={};
  /* linetypes: undefined = by layer, 0 = by block, else a shared {n,d} */
  const SOLID={n:'Continuous',d:[]},lts={};for(const t of db.tables.LTYPE?db.tables.LTYPE.entries:[]){const d=(t.pattern||[]).map(p=>+p.elementLength||0);lts[(t.name||'').toUpperCase()]=d.some(x=>x<0)&&d.some(x=>x>=0)?{n:t.name,d}:SOLID}
+ /* lineweight: -1 by layer, -2 by block, -3 the usual one; the library gives the place in a list, a DXF the value itself */
+ const lwOf=n=>n==null?-1:isDwg?n===29?-1:n===30?-2:n<24?LW[n]:-3:n;
+ const placed=b=>{const m=db.sort&&db.sort[b.handle];if(!m)return b.entities;const k=e=>parseInt(m[e.handle]||e.handle,16)||0;return b.entities.map(e=>[k(e),e]).sort((x,y)=>x[0]-y[0]).map(x=>x[1])},pics=new Map(),missing=new Set;
  const ltOf=n=>{n=(n||'').toUpperCase();return!n||n==='BYLAYER'?undefined:n==='BYBLOCK'?0:lts[n]||SOLID};
- for(const l of db.tables.LAYER.entries){const o={col:Math.abs(l.colorIndex)||7};if(l.color!=null&&l.color!==0xffffff)o.rgb=int2hex(l.color);if(l.off||l.colorIndex<0)o.off=true;if(l.frozen)o.frz=true;if(o.off||o.frz)o.org=true;if(l.locked)o.lock=true;const t=ltOf(l.lineType);if(t&&t!==SOLID)o.ln=t;layers[l.name]=o}
+ for(const l of db.tables.LAYER.entries){const o={col:Math.abs(l.colorIndex)||7};if(l.color!=null&&l.color!==0xffffff)o.rgb=int2hex(l.color);if(l.off||l.colorIndex<0)o.off=true;if(l.frozen)o.frz=true;if(o.off||o.frz)o.org=true;if(l.locked)o.lock=true;const t=ltOf(l.lineType);if(t&&t!==SOLID)o.ln=t;const w=lwOf(l.lineweight);if(w>=0)o.lw=w;layers[l.name]=o}
  const styles={};for(const s of db.tables.STYLE?db.tables.STYLE.entries:[])styles[(s.name||'').toUpperCase()]=s;
  let ms=null;for(const b of db.tables.BLOCK_RECORD.entries){blocks[b.name.toUpperCase()]=b;if(b.handle)byHandle[b.handle]=b;if(/^\*model_space$/i.test(b.name))ms=b}
  const O=db.objects||{},dict={},filt={},clips={};for(const d of O.DICTIONARY||[])dict[d.handle]=d;for(const f of O.SPATIAL_FILTER||[]){filt[f.handle]=f;const a=dict[f.ownerHandle],b=a&&dict[a.ownerHandle];if(b)clips[b.ownerHandle]=f}
@@ -260,16 +288,16 @@ function fromDb(db,isDwg){
  const edgeOn=e=>e.t==='text'&&!(e.h>1e-9);
  /* a block is read once and shared by its inserts. When parts lie on layer 0 or are ByBlock they take the properties of the insert (inh): then once per such set */
  const needs=new Map(),defs=new Map(),none=()=>({kids:[]});let flat=0;
- const dep=b=>{let r=needs.get(b);if(r==null)needs.set(b,r=b.entities.some(e=>(e.layer||'0')==='0'||e.colorIndex===0||/^byblock$/i.test(e.lineType||'')));return r};
- function defOf(b,inh,depth){if(depth>16)return none();let m=defs.get(b);if(!m)defs.set(b,m=new Map());const key=dep(b)?[inh.lay,inh.col,inh.rgb||'',inh.cl||'',inh.ln?inh.ln.n:inh.ln].join('|'):'';let d=m.get(key);if(d)return d;m.set(key,d=none());for(const e of b.entities){if(total>LIM)break;try{conv(e,d.kids,depth+1,inh)}catch(x){skip[e.type]=(skip[e.type]||0)+1}}return d}
+ const dep=b=>{let r=needs.get(b);if(r==null)needs.set(b,r=b.entities.some(e=>(e.layer||'0')==='0'||e.colorIndex===0||/^byblock$/i.test(e.lineType||'')||lwOf(e.lineweight)===-2));return r};
+ function defOf(b,inh,depth){if(depth>16)return none();let m=defs.get(b);if(!m)defs.set(b,m=new Map());const key=dep(b)?[inh.lay,inh.col,inh.rgb||'',inh.cl||'',inh.ln?inh.ln.n:inh.ln,inh.lw].join('|'):'';let d=m.get(key);if(d)return d;m.set(key,d=none());for(const e of placed(b)){if(total>LIM)break;try{conv(e,d.kids,depth+1,inh)}catch(x){skip[e.type]=(skip[e.type]||0)+1}}return d}
  const mk=(base,name,def,m)=>({...base,t:'grp',name,def,m});
  const cssOf=(st,raw)=>{const s=styles[(st||'STANDARD').toUpperCase()];return{f:s?fontOf(s.font):null,wf:s&&s.widthFactor||1,ob:s&&s.obliqueAngle||0}};
  function mtext(base,q){const st=cssOf(q.style),r={...base,t:'text',mt:true,ww:q.ww||0,x:q.p.x,y:q.p.y,z:q.p.z||0,h:q.h||1,rot:q.rot||0,s:mtx(q.text),ha:q.at%3,va:3-Math.floor(q.at/3)};if(!r.s.trim())return null;
   if(/[\\{}^]|%%/.test(q.text.replace(/\\P/g,'')))r.raw=q.text;if(/\\H[\d.]+;/.test(q.text))r.rh=r.h;if(st.f)r.f=st.f;if(Math.abs(st.wf-1)>1e-9)r.wf=st.wf;if(st.ob)r.ob=st.ob;if(q.ew>0&&q.eh>0){r.ew=q.ew;r.eh=q.eh}if(q.ls>0&&(Math.abs(q.ls-1)>1e-9||q.lx===2))r.ld=[q.ls,q.lx===2?1:0];return r}
  function conv(e,out,depth,inh){
-  if(e.isVisible===false)return;const base={id:nid(),lay:e.layer||'0',col:e.colorIndex==null?256:e.colorIndex,z:0};if(e.color!=null)base.rgb=int2hex(e.color);const lt=ltOf(e.lineType);if(lt)base.ln=lt;if(e.lineTypeScale>0&&e.lineTypeScale!==1)base.ls=e.lineTypeScale;
+  if(e.isVisible===false)return;const base={id:nid(),lay:e.layer||'0',col:e.colorIndex==null?256:e.colorIndex,z:0};if(e.color!=null)base.rgb=int2hex(e.color);const lt=ltOf(e.lineType);if(lt)base.ln=lt;if(e.lineTypeScale>0&&e.lineTypeScale!==1)base.ls=e.lineTypeScale;const lw=lwOf(e.lineweight);if(lw>=0)base.lw=lw;else if(lw===-3)base.lw=25;
   if(!layers[base.lay])layers[base.lay]={col:7};
-  if(inh){if(++total>LIM)return;if(base.col===0){base.col=inh.col;if(inh.rgb)base.rgb=inh.rgb;else delete base.rgb;if(inh.col===256&&!inh.rgb&&base.lay!=='0'&&base.lay!==(inh.cl||inh.lay))base.cl=inh.cl||inh.lay}if(lt===0&&inh.ln)base.ln=inh.ln;if(base.lay==='0'){base.lay=inh.lay;if(inh.cl&&base.col===256&&!base.rgb)base.cl=inh.cl}}
+  if(inh){if(++total>LIM)return;if(base.col===0){base.col=inh.col;if(inh.rgb)base.rgb=inh.rgb;else delete base.rgb;if(inh.col===256&&!inh.rgb&&base.lay!=='0'&&base.lay!==(inh.cl||inh.lay))base.cl=inh.cl||inh.lay}if(lt===0&&inh.ln)base.ln=inh.ln;if(lw===-2&&inh.lw!=null)base.lw=inh.lw;if(base.lay==='0'){base.lay=inh.lay;if(inh.cl&&base.col===256&&!base.rgb)base.cl=inh.cl}}
   let f=axes(e.extrusionDirection||e.type==='ATTRIB'&&e.text&&e.text.extrusionDirection),r=null;const V=(a,b=0,z=0)=>({x:a.x,y:a.y,z:a.z||z||0,b:b||0});
   switch(e.type){
   case'LINE':r={...base,t:'line',v:[V(e.startPoint),V(e.endPoint)]};f=null;break;
@@ -308,39 +336,48 @@ function fromDb(db,isDwg){
    for(const a of e.attribs||[])conv({...a,layer:a.layer||base.lay},kids,depth,inh&&base);
    if(!kids.length)return;f=null;r=kids.length===1&&kids[0].def?{...kids[0],id:base.id}:{...base,t:'grp',name:e.name,kids};break}
   case'DIMENSION':case'ACAD_TABLE':{const b=e.type==='DIMENSION'?blocks[(e.name||'').toUpperCase()]:byHandle[e.blockRecordHandle]||blocks[(e.name||'').toUpperCase()],sp=e.type==='ACAD_TABLE'&&(e.startPoint||e.insertionPoint),d=b&&defOf(b,base,depth);if(!d||!d.kids.length){skip[e.type]=(skip[e.type]||0)+1;return}r=mk(base,e.type==='DIMENSION'?'Ölçü':'Tablo',d,sp?M.move(sp.x,sp.y):[1,0,0,1,0,0]);f=null;break}
+  case'WIPEOUT':case'IMAGE':{const o=e.position,U=e.uPixel,W=e.vPixel,z=e.imageSize||{x:1,y:1};if(!o||!U||!W)return;f=null;
+   if(e.type==='IMAGE'){const q=(O.IMAGEDEF||[]).find(q=>q.handle===e.imageDefHandle),n=String(q&&q.fileName||'resim').split(/[\\/]/).pop();missing.add(n);if(!pics.has(n))pics.set(n,{name:n});r={...base,t:'img',x:o.x,y:o.y,z:o.z||0,du:[U.x*z.x,U.y*z.x],dv:[W.x*z.y,W.y*z.y],im:pics.get(n)};break}
+   let c=(e.clippingBoundaryPath||[]).map(q=>({x:q.x,y:q.y}));if(c.length===2)c=[c[0],{x:c[1].x,y:c[0].y},c[1],{x:c[0].x,y:c[1].y}];if(c.length>3&&dist(c[0],c[c.length-1])<1e-12)c.pop();if(c.length<3)c=[{x:-.5,y:-.5},{x:z.x-.5,y:-.5},{x:z.x-.5,y:z.y-.5},{x:-.5,y:z.y-.5}];
+   r={...base,t:'hatch',solid:true,wipe:true,nm:'Maske',loops:[c.map(q=>{const u=q.x+.5,w=z.y-q.y-.5;return{x:o.x+U.x*u+W.x*w,y:o.y+U.y*u+W.y*w}})]};break}
+  case'OLE2FRAME':{const a=e.leftUpPoint,b=e.rightDownPoint;if(!a||!b||a.x===b.x||a.y===b.y)return;let h=null,d=null,C4=[a.x,a.y,b.x,a.y,b.x,b.y,a.x,b.y];if(e.binaryData&&e.binaryData.length>1300){d=unhex(e.binaryData);const k=e.binaryData.toUpperCase().indexOf('D0CF11E0A1B11AE1');if(k>=0&&k<2000&&k%2===0){h=d.slice(0,k/2);d=d.slice(k/2);if(h.length>=98){const v=new DataView(h.buffer),q=[2,26,50,74].flatMap(i=>[v.getFloat64(i,true),v.getFloat64(i+8,true)]),t=1e-6*(Math.abs(a.x)+Math.abs(a.y)+Math.abs(b.x-a.x));if(q.every(isFinite)&&Math.hypot(q[0]-a.x,q[1]-a.y)<=t)C4=q}}else d=null}
+   let im;if(d){let g=2166136261;for(const[,u]of streams(d))for(let i=0;i<u.length;i++)g=Math.imul(g^u[i],16777619);const key='ole'+d.length+'/'+g;im=pics.get(key);if(!im)pics.set(key,im={d,h})}else{im={name:'Gömülü nesne'}}
+   r={...base,t:'img',nm:'Gömülü resim',x:C4[6],y:C4[7],du:[C4[4]-C4[6],C4[5]-C4[7]],dv:[C4[0]-C4[6],C4[1]-C4[7]],im};f=null;break}
   case'ATTDEF':case'VIEWPORT':case'SEQEND':return;
   default:skip[e.type]=(skip[e.type]||0)+1;return}
   if(f){r=toPlan(r,f);if(edgeOn(r))return}
   if(r.v&&(!r.v.length||r.v.some(q=>!isFinite(q.x+q.y))))return;
   out.push(r)}
- const src=ms&&ms.entities.length&&isDwg?ms.entities:db.entities.filter(e=>!e.isInPaperSpace),ents=[];
+ const src=ms&&ms.entities.length&&isDwg?placed(ms):placed({handle:ms&&ms.handle,entities:db.entities.filter(e=>!e.isInPaperSpace)}),ents=[];
  for(const e of src){try{conv(e,ents,0,null)}catch(x){skip[e.type]=(skip[e.type]||0)+1}}
  const iu=db.header&&(db.header.INSUNITS??db.header.$INSUNITS)||0;
- const ls=db.header&&(db.header.LTSCALE??db.header.$LTSCALE);return{doc:{ents,layers,unit:({4:'mm',5:'cm',6:'m'})[iu]||'',...(ls>0&&ls!==1&&{lts:ls})},skip,cut:total>LIM||flat>FLAT,nclip}}
+ const ls=db.header&&(db.header.LTSCALE??db.header.$LTSCALE);return{doc:{ents,layers,unit:({4:'mm',5:'cm',6:'m'})[iu]||'',...(ls>0&&ls!==1&&{lts:ls}),...(db.header&&(db.header.LWDISPLAY??db.header.$LWDISPLAY)&&{lwd:true})},skip,cut:total>LIM||flat>FLAT,nclip,missing:[...missing]}}
 
 /* ---- DXF text -> same database shape ---- */
 function decode(buf){const u=new Uint8Array(buf),head=new TextDecoder('latin1').decode(u.subarray(0,6000)),ver=(/\$ACADVER\s+1\s+(AC\d+)/.exec(head)||[])[1]||'',cp=(/\$DWGCODEPAGE\s+3\s+ANSI_(\d+)/i.exec(head)||[])[1];
  if(ver<'AC1021'&&ver){try{return new TextDecoder('windows-'+(cp||1254)).decode(u)}catch{}}
  try{return new TextDecoder('utf-8',{fatal:true}).decode(u)}catch{return new TextDecoder('windows-1254').decode(u)}}
 function parseDxf(txt){const L=txt.split(/\r\n|\n|\r/),n=L.length;let i=0;const next=()=>{const c=+L[i],v=L[i+1];i+=2;return[c,v]};
- const db={objects:{DICTIONARY:[],SPATIAL_FILTER:[]},header:{},entities:[],tables:{LAYER:{entries:[]},BLOCK_RECORD:{entries:[]},LTYPE:{entries:[]},STYLE:{entries:[]}}};let sec='',tab='',blk=null,poly=null,lastIns=null,ok=false;
+ const db={sort:{},objects:{DICTIONARY:[],SPATIAL_FILTER:[],IMAGEDEF:[]},header:{},entities:[],tables:{LAYER:{entries:[]},BLOCK_RECORD:{entries:[]},LTYPE:{entries:[]},STYLE:{entries:[]}}};let sec='',tab='',blk=null,poly=null,lastIns=null,ok=false;
  while(i<n-1&&L[i].trim()==='')i++;
  const recs=function*(){let r=null;while(i<n-1){if(L[i].trim()==='999'){i+=2;continue}const[c,v]=next();if(c===0){if(r)yield r;r={T:v.trim(),g:[]}}else if(r)r.g.push([c,v])}if(r)yield r};
  for(const r of recs()){
-  if(r.T==='SECTION'){sec=(r.g.find(g=>g[0]===2)||[])[1]?.trim();ok=true;if(sec==='HEADER'){for(let k=0;k<r.g.length-1;k++)if(r.g[k][0]===9&&r.g[k][1].trim()==='$INSUNITS')db.header.INSUNITS=+r.g[k+1][1];else if(r.g[k][0]===9&&r.g[k][1].trim()==='$LTSCALE')db.header.LTSCALE=+r.g[k+1][1]}continue}
+  if(r.T==='SECTION'){sec=(r.g.find(g=>g[0]===2)||[])[1]?.trim();ok=true;if(sec==='HEADER'){for(let k=0;k<r.g.length-1;k++)if(r.g[k][0]===9&&r.g[k][1].trim()==='$INSUNITS')db.header.INSUNITS=+r.g[k+1][1];else if(r.g[k][0]===9&&r.g[k][1].trim()==='$LTSCALE')db.header.LTSCALE=+r.g[k+1][1];else if(r.g[k][0]===9&&r.g[k][1].trim()==='$LWDISPLAY')db.header.LWDISPLAY=+r.g[k+1][1]}continue}
   if(r.T==='ENDSEC'){sec='';continue}
   const f=(c,d)=>{const x=r.g.find(g=>g[0]===c);return x?(typeof d==='string'?x[1].trim():parseFloat(x[1])):d};
-  if(sec==='TABLES'){if(r.T==='LAYER')db.tables.LAYER.entries.push({name:uni(f(2,'0')),colorIndex:f(62,7),color:f(420,undefined),frozen:!!(f(70,0)&1),locked:!!(f(70,0)&4),lineType:uni(f(6,''))});
+  if(sec==='TABLES'){if(r.T==='LAYER')db.tables.LAYER.entries.push({name:uni(f(2,'0')),colorIndex:f(62,7),color:f(420,undefined),frozen:!!(f(70,0)&1),locked:!!(f(70,0)&4),lineType:uni(f(6,'')),lineweight:f(370,-3)});
    else if(r.T==='LTYPE')db.tables.LTYPE.entries.push({name:uni(f(2,'')),pattern:r.g.filter(g=>g[0]===49).map(g=>({elementLength:+g[1]}))});
    else if(r.T==='STYLE')db.tables.STYLE.entries.push({name:uni(f(2,'')),font:uni(f(3,'')),widthFactor:f(41,1),obliqueAngle:rad(f(50,0))});continue}
+  if(sec==='OBJECTS'&&r.T==='IMAGEDEF'){db.objects.IMAGEDEF.push({handle:f(5,''),fileName:uni(f(1,''))});continue}
+  if(sec==='OBJECTS'&&r.T==='SORTENTSTABLE'){const i=r.g.findIndex(g=>g[0]===100),m={};let own='',a='';for(const[c,v]of r.g.slice(i+1)){if(c===330)own=v.trim();else if(c===331)a=v.trim();else if(c===5&&a){m[a]=v.trim();a=''}}if(own)db.sort[own]=m;continue}
   if(sec==='OBJECTS'&&(r.T==='DICTIONARY'||r.T==='SPATIAL_FILTER')){let own='',grp=0;for(const[c,v]of r.g){if(c===102)grp=v.trim()[0]==='{'?1:0;else if(c===330&&!grp&&!own)own=v.trim()}const o={handle:f(5,''),ownerHandle:own};
    if(r.T==='DICTIONARY'){o.entries={};let k;for(const[c,v]of r.g){if(c===3)k=v.trim();else if((c===350||c===360)&&k){o.entries[k]=v.trim();k=null}}db.objects.DICTIONARY.push(o)}
    else{o.vertices=[];const n=[];let q;for(const[c,v]of r.g){if(c===10)o.vertices.push(q={x:+v,y:0});else if(c===20&&q)q.y=+v;else if(c===40)n.push(+v)}o.clipBoundaryVisible=f(71,1)!==0;o.invertBlockMatrix=n.slice(-24,-12);o.matrix=n.slice(-12);db.objects.SPATIAL_FILTER.push(o)}continue}
   if(sec!=='BLOCKS'&&sec!=='ENTITIES')continue;
-  if(r.T==='BLOCK'){blk={name:uni(f(2,'')),basePoint:{x:f(10,0),y:f(20,0)},entities:[]};db.tables.BLOCK_RECORD.entries.push(blk);continue}
+  if(r.T==='BLOCK'){blk={name:uni(f(2,'')),handle:f(330,''),basePoint:{x:f(10,0),y:f(20,0)},entities:[]};db.tables.BLOCK_RECORD.entries.push(blk);continue}
   if(r.T==='ENDBLK'){blk=null;poly=null;continue}
   const dest=blk?blk.entities:db.entities,P=(c,z=true)=>({x:f(c,0),y:f(c+10,0),z:z?f(c+20,0):0}),A=c=>rad(f(c,0));
-  const xd=r.g.findIndex(g=>g[0]===102&&g[1].includes('ACAD_XDICTIONARY')),e={type:r.T,handle:f(5,''),ownerDictionaryHardId:xd>=0&&r.g[xd+1]?r.g[xd+1][1].trim():'',layer:uni(f(8,'0')),colorIndex:f(62,256),color:f(420,undefined),lineType:uni(f(6,'')),lineTypeScale:f(48,1),isVisible:f(60,0)!==1,isInPaperSpace:f(67,0)===1,extrusionDirection:{x:f(210,0),y:f(220,0),z:f(230,1)}};
+  const xd=r.g.findIndex(g=>g[0]===102&&g[1].includes('ACAD_XDICTIONARY')),e={type:r.T,handle:f(5,''),ownerDictionaryHardId:xd>=0&&r.g[xd+1]?r.g[xd+1][1].trim():'',layer:uni(f(8,'0')),colorIndex:f(62,256),color:f(420,undefined),lineType:uni(f(6,'')),lineTypeScale:f(48,1),lineweight:f(370,-1),isVisible:f(60,0)!==1,isInPaperSpace:f(67,0)===1,extrusionDirection:{x:f(210,0),y:f(220,0),z:f(230,1)}};
   switch(r.T){
   case'LINE':e.startPoint=P(10);e.endPoint=P(11);break;
   case'LWPOLYLINE':{e.flag=f(70,0);e.constantWidth=f(43,0);e.elevation=f(38,0);e.vertices=[];let q;for(const[c,v]of r.g){if(c===10)e.vertices.push(q={x:+v,y:0,bulge:0});else if(q){if(c===20)q.y=+v;else if(c===42)q.bulge=+v;else if(c===40)q.startWidth=+v}}break}
@@ -358,6 +395,8 @@ function parseDxf(txt){const L=txt.split(/\r\n|\n|\r/),n=L.length;let i=0;const 
   case'TEXT':case'ATTRIB':{const t={text:f(1,''),startPoint:P(10),endPoint:P(11),textHeight:f(40,1),rotation:A(50),xScale:f(41,1),halign:f(72,0),valign:f(r.T==='TEXT'?73:74,0),elevation:f(30,0),styleName:uni(f(7,'')),obliqueAngle:A(51),generationFlag:f(71,0)};if(r.T==='TEXT')Object.assign(e,t);else{e.text=t;e.flags=f(70,0);if(lastIns){lastIns.attribs.push(e);continue}}break}
   case'MTEXT':e.text=r.g.filter(g=>g[0]===3).map(g=>g[1]).join('')+(r.g.find(g=>g[0]===1)||[0,''])[1];e.insertionPoint=P(10);e.textHeight=f(40,1);e.rectWidth=f(41,0);e.attachmentPoint=f(71,1);e.direction=r.g.some(g=>g[0]===11)?P(11):null;e.rotation=A(50);e.styleName=uni(f(7,''));e.extentsWidth=f(42,0);e.extentsHeight=f(43,0);e.lineSpacingStyle=f(73,1);e.lineSpacing=f(44,1);break;
   case'INSERT':e.name=uni(f(2,''));e.insertionPoint=P(10);e.xScale=f(41,1);e.yScale=f(42,1);e.zScale=f(43,1);e.rotation=A(50);e.columnCount=f(70,1);e.rowCount=f(71,1);e.columnSpacing=f(44,0);e.rowSpacing=f(45,0);e.attribs=[];lastIns=f(66,0)?e:null;break;
+  case'IMAGE':case'WIPEOUT':{e.position=P(10);e.uPixel=P(11);e.vPixel=P(12);e.imageSize={x:f(13,1),y:f(23,1)};e.imageDefHandle=f(340,'');e.clippingBoundaryPath=[];let q;for(const[c,v]of r.g){if(c===14)e.clippingBoundaryPath.push(q={x:+v,y:0});else if(c===24&&q)q.y=+v}break}
+  case'OLE2FRAME':e.leftUpPoint=P(10);e.rightDownPoint=P(11);e.binaryData=r.g.filter(g=>g[0]===310).map(g=>g[1].trim()).join('');break;
   case'DIMENSION':case'ACAD_TABLE':e.name=uni(f(2,''));e.startPoint=P(10);break;
   case'HATCH':hatch(e,r.g);break}
   if(r.T!=='INSERT'&&r.T!=='ATTRIB')lastIns=null;
@@ -378,9 +417,11 @@ function writeDxf(doc,tpl){let h=0x1000;const H=()=>(h++).toString(16).toUpperCa
  const ltn=t=>{if(!t.d.length)return'Continuous';let n=LT.get(t);if(!n){n=lay(t.n);const used=new Set([...LT.values()].map(x=>x.toUpperCase()));let k=1,b=n;for(const[q,x]of LT)if(q.n===t.n&&String(q.d)===String(t.d)){LT.set(t,x);return x}while(used.has(n.toUpperCase())||/^(continuous|bylayer|byblock)$/i.test(n))n=b+'_'+k++;LT.set(t,n)}return n};
  const sty=(f,ob=0)=>{if(!f)return'Standard';const k=f.n+'|'+f.b+f.i;let q=ST.get(k);if(!q){const file=Object.keys(FF).find(x=>FF[x]===f.n+(f.b||f.i?'|'+(f.b?'b':'')+(f.i?'i':''):''))||f.n;ST.set(k,q={n:lay(f.n+(f.b?' Kalin':'')+(f.i?' Italik':'')),file:esc(file)+'.ttf'})}return q.n};
  /* one BLOCK for all inserts of the same definition; the blocks it contains are written before it */
- const block=(name,o)=>{let nm=named.get(o);if(nm)return nm;const br=H();nm=lay(name||'GRUP').replace(/[^A-Za-z0-9_$-]/g,'_').slice(0,60)+'_'+br;named.set(o,nm);const b=[];for(const k of o.kids)one(k,br,b);brec.push(0,'BLOCK_RECORD',5,br,330,'9',100,'AcDbSymbolTableRecord',100,'AcDbBlockTableRecord',2,nm,340,'0');
+ const HX=[...Array(256)].map((_,i)=>i.toString(16).toUpperCase().padStart(2,'0')),hexLE=n=>[0,8,16,24].map(s=>HX[n>>>s&255]).join(''),pics=new Map();let raw=false,wiped=false;
+ {const seen=new Set,f=e=>{if(e.t==='img'&&e.im.d){let L=pics.get(e.im);if(!L)pics.set(e.im,L=[]);const q=L.find(q=>Math.hypot(q.du[0]-e.du[0],q.du[1]-e.du[1],q.dv[0]-e.dv[0],q.dv[1]-e.dv[1])<1e-9*Math.hypot(...e.du));q?q.n++:L.push({du:e.du,dv:e.dv,n:1})}else if(e.t==='grp'){const o=e.def||e;if(!seen.has(o)){seen.add(o);o.kids.forEach(f)}}};doc.ents.forEach(f)}
+ const block=(name,o,pic)=>{let nm=named.get(o);if(nm)return nm;const br=H();nm=lay(name||'GRUP').replace(/[^A-Za-z0-9_$-]/g,'_').slice(0,60)+'_'+br;named.set(o,nm);const b=[];raw=!!pic;for(const k of o.kids)one(k,br,b);raw=false;brec.push(0,'BLOCK_RECORD',5,br,330,'9',100,'AcDbSymbolTableRecord',100,'AcDbBlockTableRecord',2,nm,340,'0');
   blks.push(0,'BLOCK',5,H(),330,br,100,'AcDbEntity',8,'0',100,'AcDbBlockBegin',2,nm,70,0,10,'0.0',20,'0.0',30,'0.0',3,nm,1,'');for(const x of b)blks.push(x);blks.push(0,'ENDBLK',5,H(),330,br,100,'AcDbEntity',8,'0',100,'AcDbBlockEnd');return nm};
- function one(e,own,o){const id=H(),p=(...a)=>{for(let i=0;i<a.length;i+=2)o.push(a[i],typeof a[i+1]==='number'&&(a[i]<60||(a[i]>=210&&a[i]<=230))?N(a[i+1]):a[i+1])},hd=t=>{p(0,t,5,id,330,own,100,'AcDbEntity',8,lay(e.lay));if(e.ln)p(6,ltn(e.ln));let c=e.rgb?near(e.rgb):e.col;if(c===256&&e.cl){const l=doc.layers[e.cl];if(l)c=l.rgb?near(l.rgb):l.col}if(c!==256&&c!=null)p(62,c);if(e.ls)p(48,e.ls)};
+ function one(e,own,o){const id=H(),p=(...a)=>{for(let i=0;i<a.length;i+=2)o.push(a[i],typeof a[i+1]==='number'&&(a[i]<60||(a[i]>=210&&a[i]<=230))?N(a[i+1]):a[i+1])},hd=t=>{p(0,t,5,id,330,own,100,'AcDbEntity',8,lay(e.lay));if(e.ln)p(6,ltn(e.ln));let c=e.rgb?near(e.rgb):e.col;if(c===256&&e.cl){const l=doc.layers[e.cl];if(l)c=l.rgb?near(l.rgb):l.col}if(c!==256&&c!=null)p(62,c);if(e.ls)p(48,e.ls);if(e.lw!=null)p(370,e.lw)};
   switch(e.t){
   case'line':hd('LINE');p(100,'AcDbLine',10,e.v[0].x,20,e.v[0].y,30,e.v[0].z||0,11,e.v[1].x,21,e.v[1].y,31,e.v[1].z||0);break;
   case'pl':{const[a,b]=zRange(e);if(b-a>1e-9){hd('POLYLINE');p(100,'AcDb3dPolyline',66,1,10,0,20,0,30,0,70,e.closed?9:8);for(const q of e.v)p(0,'VERTEX',5,H(),330,id,100,'AcDbEntity',8,lay(e.lay),100,'AcDbVertex',100,'AcDb3dPolylineVertex',10,q.x,20,q.y,30,q.z||0,70,32);p(0,'SEQEND',5,H(),330,id,100,'AcDbEntity',8,lay(e.lay));break}
@@ -392,18 +433,25 @@ function writeDxf(doc,tpl){let h=0x1000;const H=()=>(h++).toString(16).toUpperCa
     while(s.length>250){let k=250;const j=s.lastIndexOf('\\',249);if(j>235)k=j;p(3,s.slice(0,k));s=s.slice(k)}p(1,s,7,sty(e.f),11,Math.cos(e.rot),21,Math.sin(e.rot),31,0);if(e.ew)p(42,e.ew,43,e.eh);p(73,e.ld&&e.ld[1]?2:1,44,e.ld?e.ld[0]:1);if(e.mi)p(210,0,220,0,230,-1)}
    else{const L=e.mi?e.rot+Math.PI:e.rot,g=e.mi?2:0,c=Math.cos(e.rot),s=Math.sin(e.rot),fit=e.fit&&e.tw;hd('TEXT');const w=e.tw||0,sx=e.ha&&w?e.x-c*w*e.ha/2:e.x,sy=e.ha&&w?e.y-s*w*e.ha/2:e.y;p(100,'AcDbText',10,sx,20,sy,30,e.z||0,40,e.h,1,esc(e.s.replace(/Ø/g,'%%c').replace(/°/g,'%%d').replace(/±/g,'%%p')),50,deg(L),41,e.wf||1);if(e.ob)p(51,deg(e.ob));p(7,sty(e.f));if(g)p(71,g);
     if(fit)p(72,e.fit,11,e.x+c*w,21,e.y+s*w,31,e.z||0);else if(e.ha||e.va)p(72,e.ha,11,e.x,21,e.y,31,e.z||0);p(100,'AcDbText');if(e.va&&!fit)p(73,e.va)}break;
-  case'hatch':{const pt=e.solid||!e.pat||!e.pat.lines.length?null:e.pat;hd('HATCH');p(100,'AcDbHatch',10,0,20,0,30,0,210,0,220,0,230,1,2,pt?lay(pt.name):'SOLID',70,pt?0:1,71,0,91,e.loops.length);e.loops.forEach((l,i)=>{p(92,i?2:3,72,0,73,1,93,l.length);for(const q of l)p(10,q.x,20,q.y);p(97,0)});p(75,0,76,1);if(pt){p(52,deg(pt.ang),41,pt.scale||1,77,0,78,pt.lines.length);for(const l of pt.lines){p(53,deg(l.a),43,l.bx,44,l.by,45,l.ox,46,l.oy,79,l.d.length);for(const d of l.d)p(49,d)}}p(98,0);break}
+  case'img':{if(!e.im.d)break;const L=pics.get(e.im)||[],q=L.find(q=>Math.hypot(q.du[0]-e.du[0],q.du[1]-e.du[1],q.dv[0]-e.dv[0],q.dv[1]-e.dv[1])<1e-9*Math.hypot(...e.du));
+   /* the same picture again and again (a title block on every sheet): one block, many inserts */
+   if(q&&q.n>1&&!raw){if(!q.def)q.def={kids:[{...e,lay:'0',x:0,y:0}]};const n=block('RESIM',q.def,true);hd('INSERT');p(100,'AcDbBlockReference',2,n,10,e.x,20,e.y,30,e.z||0);break}
+   const x=e.x,y=e.y,[a,b]=e.du,[c,d]=e.dv,hx=(e.im.h&&e.im.h.length>=98?e.im.h:unhex('8055'+'0'.repeat(192)+'000000000000010000000001000000000000000100000000'.padEnd(52,'0')+hexLE(e.im.d.length))).slice(),v=new DataView(hx.buffer);[[x+c,y+d],[x+a+c,y+b+d],[x+a,y+b],[x,y]].forEach(([X,Y],i)=>{v.setFloat64(2+i*24,X,true);v.setFloat64(10+i*24,Y,true);v.setFloat64(18+i*24,0,true)});
+   hd('OLE2FRAME');p(100,'AcDbOle2Frame',70,2,3,'OLE',10,x+c,20,y+d,30,0,11,x+a,21,y+b,31,0,71,2,72,1,90,String(hx.length+e.im.d.length));const all=new Uint8Array(hx.length+e.im.d.length);all.set(hx);all.set(e.im.d,hx.length);for(let i=0;i<all.length;i+=127){let t='';for(let j=i;j<Math.min(all.length,i+127);j++)t+=HX[all[j]];o.push(310,t)}o.push(1,'OLE');break}
+  case'hatch':{if(e.wipe){const l=e.loops[0],b=bb(e),w=b[2]-b[0]||1,k=b[3]-b[1]||1;hd('WIPEOUT');p(100,'AcDbWipeout',90,0,10,b[0],20,b[1],30,e.z||0,11,w,21,0,31,0,12,0,22,k,32,0,13,1,23,1,340,'0',70,7,280,1,281,50,282,50,283,0,360,'0',71,2,91,l.length+1);for(const q of[...l,l[0]])p(14,(q.x-b[0])/w-.5,24,.5-(q.y-b[1])/k);wiped=true;break}
+   const pt=e.solid||!e.pat||!e.pat.lines.length?null:e.pat;hd('HATCH');p(100,'AcDbHatch',10,0,20,0,30,0,210,0,220,0,230,1,2,pt?lay(pt.name):'SOLID',70,pt?0:1,71,0,91,e.loops.length);e.loops.forEach((l,i)=>{p(92,i?2:3,72,0,73,1,93,l.length);for(const q of l)p(10,q.x,20,q.y);p(97,0)});p(75,0,76,1);if(pt){p(52,deg(pt.ang),41,pt.scale||1,77,0,78,pt.lines.length);for(const l of pt.lines){p(53,deg(l.a),43,l.bx,44,l.by,45,l.ox,46,l.oy,79,l.d.length);for(const d of l.d)p(49,d)}}p(98,0);break}
   case'grp':{if(!e.def){const n=block(e.name,e);hd('INSERT');p(100,'AcDbBlockReference',2,n,10,0,20,0,30,0);break}
    const m=e.m,a=Math.hypot(m[0],m[1]),t=m[0]*m[3]-m[1]*m[2];if(!a||Math.abs(m[0]*m[2]+m[1]*m[3])>1e-7*a*Math.hypot(m[2],m[3])){one({...e,def:undefined,m:undefined,kids:kidsOf(e)},own,o);break}
    const n=block(e.name,e.def);hd('INSERT');p(100,'AcDbBlockReference',2,n,10,m[4],20,m[5],30,0,41,a,42,t/a,43,1,50,deg(Math.atan2(m[1],m[0])))}}}
  const ents=[],lays=[];for(const e of doc.ents)one(e,MS,ents);
- for(const[n,l]of Object.entries(doc.layers)){if(n==='0'||/^defpoints$/i.test(n))continue;const c=l.rgb?near(l.rgb):l.col||7;lays.push(0,'LAYER',5,H(),330,'1',100,'AcDbSymbolTableRecord',100,'AcDbLayerTableRecord',2,lay(n),70,(l.lock?4:0)|(l.frz?1:0),62,l.off?-c:c,6,l.ln?ltn(l.ln):'Continuous',370,-3,390,'13')}
+ for(const[n,l]of Object.entries(doc.layers)){if(n==='0'||/^defpoints$/i.test(n))continue;const c=l.rgb?near(l.rgb):l.col||7;lays.push(0,'LAYER',5,H(),330,'1',100,'AcDbSymbolTableRecord',100,'AcDbLayerTableRecord',2,lay(n),70,(l.lock?4:0)|(l.frz?1:0),62,l.off?-c:c,6,l.ln?ltn(l.ln):'Continuous',370,l.lw??-3,390,'13')}
  const S=a=>{const o=[];for(let i=0;i<a.length;i+=2)o.push(a[i]+'\n'+a[i+1]);return o.length?o.join('\n')+'\n':''};
  let t=tpl.trim()+'\n';const l0=doc.layers['0'];if(l0)t=t.replace(/(AcDbLayerTableRecord\n\s*2\n0\n\s*70\n0\n\s*62\n)7/,(_,a)=>a+(l0.off?-1:1)*(l0.rgb?near(l0.rgb):l0.col||7));
  const into=(tb,a)=>{if(a.length)t=t.replace(new RegExp('(TABLE\\n\\s*2\\n'+tb+'\\n[\\s\\S]*?)(\\n[ \\t]*0\\nENDTAB)'),(_,x,y)=>x+'\n'+S(a).slice(0,-1)+y)};
  into('LTYPE',[...new Set(LT.values())].flatMap(n=>{const d=[...LT].find(q=>q[1]===n)[0].d;return[0,'LTYPE',5,H(),330,'2',100,'AcDbSymbolTableRecord',100,'AcDbLinetypeTableRecord',2,n,70,0,3,'',72,65,73,d.length,40,N(d.reduce((a,b)=>a+Math.abs(b),0)),...d.flatMap(x=>[49,N(x),74,0])]}));
  into('STYLE',[...ST.values()].flatMap(q=>[0,'STYLE',5,H(),330,'5',100,'AcDbSymbolTableRecord',100,'AcDbTextStyleTableRecord',2,q.n,70,0,40,'0.0',41,'1.0',50,'0.0',71,0,42,'2.5',3,q.file,4,'']));
  if(doc.lts)t=t.replace(/(\$LTSCALE\n\s*40\n)[^\n]*/,(_,a)=>a+N(doc.lts));
+ if(doc.lwd)t=t.replace(/(\$LWDISPLAY\n\s*290\n)[^\n]*/,(_,a)=>a+1);if(wiped)t=t.replace(/(\n\s*2\nCLASSES\n)/,(_,a)=>a+S([0,'CLASS',1,'WIPEOUT',2,'AcDbWipeout',3,'WipeOut',90,127,280,0,281,1]));
  const put=(k,v)=>{t=t.replace(k+'\n',()=>v)};put('@@LAYER',S(lays));put('@@BLOCK_RECORD',S(brec));put('@@BLOCKS',S(blks));put('@@ENTITIES',S(ents));put('@@HANDSEED',H()+'\n');put('@@INSUNITS',(({mm:4,cm:5,m:6})[doc.unit]||0)+'\n');return t.replace(/\n/g,'\r\n')}
 
 /* ---- single-file zip, stored ---- */
@@ -411,5 +459,5 @@ function zip(name,data){const T=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)
  const hd=(sig,ex)=>{const a=new DataView(new ArrayBuffer(ex?46:30));let o=0;const w=(v,n)=>{n===4?a.setUint32(o,v,true):a.setUint16(o,v,true);o+=n};w(sig,4);if(ex)w(20,2);w(20,2);w(0x800,2);w(0,2);w(tm,2);w(dt,2);w(c,4);w(data.length,4);w(data.length,4);w(nm.length,2);w(0,2);return new Uint8Array(a.buffer)};
  const a=hd(0x04034b50),z=hd(0x02014b50,1),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,1,true);e.setUint16(10,1,true);e.setUint32(12,46+nm.length,true);e.setUint32(16,30+nm.length+data.length,true);return new Blob([a,nm,data,z,nm,e.buffer],{type:'application/zip'})}
 
-return{hook,textM,mparse,retext,kidsOf,kidsIn,laysOf,leaves,boxes,boxTo,minv,TAU,ACI,near,dist,geo,bb,grow,extents,areaV,areaOf,lenOf,lenV,flatV,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,curve,meet,tOn,trimAt,extendAt,enclose,PAT,mkPat,turnPat,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
+return{sortsOf,oleImage,hook,textM,mparse,retext,kidsOf,kidsIn,laysOf,leaves,boxes,boxTo,minv,TAU,ACI,near,dist,geo,bb,grow,extents,areaV,areaOf,lenOf,lenV,flatV,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,curve,meet,tOn,trimAt,extendAt,enclose,PAT,mkPat,turnPat,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
 if(typeof module!=='undefined')module.exports=CAD;

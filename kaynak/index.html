@@ -58,7 +58,7 @@ dialog{border:1px solid var(--line);border-radius:8px;background:var(--pan);colo
 #snaps{display:flex;gap:4px;overflow-x:auto;margin-top:6px;scrollbar-width:thin}#cmd #snaps button{flex:none;display:flex;align-items:center;gap:5px;height:34px;padding:0 9px 0 6px;font-size:13px;color:var(--mut)}#cmd #snaps button.on{color:var(--red);background:color-mix(in srgb,var(--red) 9%,transparent)}#snaps.off{opacity:.45}
 #snaps svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2}
 </style>
-<section id="cmd"><div id="log" role="log"></div><div id="msg"></div><form id="f"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Komut satırı"><span id="opts"></span><button type="button" id="ok">Enter</button><button type="button" id="esc">Esc</button><span id="tg"><button type="button" id="osnap" title="F3">Yakala</button><button type="button" id="ortho" title="F8">Orto</button><button type="button" id="otrack" title="F11: bir köşenin üstünde kısa bekle, oradan dik ve yatay kılavuz çizgi çıkar">Referans</button><button type="button" id="ocyc" title="Üst üste nesneler varsa tıklayınca liste çıkar, hangisini istediğini seçersin">Seçim listesi</button><button type="button" id="snb" aria-expanded="false">Noktalar</button></span></form><div id="row2"><span id="keys"></span></div><div id="snaps" role="group" aria-label="Yakalama noktaları"></div></section>
+<section id="cmd"><div id="log" role="log"></div><div id="msg"></div><form id="f"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Komut satırı"><span id="opts"></span><button type="button" id="ok">Enter</button><button type="button" id="esc">Esc</button><span id="tg"><button type="button" id="osnap" title="F3">Yakala</button><button type="button" id="ortho" title="F8">Orto</button><button type="button" id="otrack" title="F11: bir köşenin üstünde kısa bekle, oradan dik ve yatay kılavuz çizgi çıkar">Referans</button><button type="button" id="ocyc" title="Üst üste nesneler varsa tıklayınca liste çıkar, hangisini istediğini seçersin">Seçim listesi</button><button type="button" id="lwt" title="Çizgi kalınlıklarını göster ya da gizle (AutoCAD: LWT)">Kalınlık</button><button type="button" id="snb" aria-expanded="false">Noktalar</button></span></form><div id="row2"><span id="keys"></span></div><div id="snaps" role="group" aria-label="Yakalama noktaları"></div></section>
 <style>
 aside{grid-area:p;background:var(--pan);border-left:1px solid var(--line);overflow-y:auto;border-top:0}
 @media(max-width:639px){aside{border-left:0;border-top:1px solid var(--line)}}
@@ -2958,7 +2958,7 @@ let cb=document.createElement('canvas'),g=cb.getContext('2d');const ct=$('top'),
 const dirty=()=>{full=true;req()},req=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(full){full=false;slide()||paint()}overlay()})};
 /* a drawing too big to redraw on every step of a pan or zoom: move the finished picture along, redraw when the view rests */
 let movedAt=0,restT=0;function slide(){const p=cb.pv,left=140-(performance.now()-movedAt);if(!p||p.ms<45||left<=0||p.W!==W||p.H!==H)return false;const r=view.k/p.k;cb.style.transformOrigin='0 0';cb.style.transform=`translate(${W/2*(1-r)+(p.x-view.x)*view.k}px,${H/2*(1-r)-(p.y-view.y)*view.k}px) scale(${r})`;clearTimeout(restT);restT=setTimeout(dirty,left+10);return true}
-const colour=e=>{const l=D.layers[e.cl||e.lay]||{col:7},c=e.rgb||(e.col===256||e.col==null?l.rgb||C.ACI[l.col]:C.ACI[e.col||7]);return c==='#ffffff'||c==='#000'||c==='#000000'?'#f0f3f5':c==='#0000ff'?'#4a6cff':c};
+const colour=e=>{const l=D.layers[e.cl||e.lay]||{col:7},c=e.rgb||(e.col===256||e.col==null?l.rgb||C.ACI[l.col]:C.ACI[e.col||7]);return c==='#ffffff'||c==='#000'||c==='#000000'?'#f0f3f5':c==='#0000ff'?'#2b35ff':c};
 const shown=l=>!(l&&(l.off||l.frz)),vc=new WeakMap();
 /* a block is hidden by its own layer only when that is frozen; otherwise each part follows its own layer */
 const vis=e=>{const l=D.layers[e.lay];if(e.t!=='grp')return shown(l);if(l&&l.frz)return false;const o=e.def||e,c=vc.get(o);if(c&&c.L===D.layers)return c.v;const v=o.kids.some(vis);vc.set(o,{L:D.layers,v});return v},locked=e=>(D.layers[e.lay]||{}).lock;
@@ -2970,6 +2970,7 @@ function trace(c,e){const mi=X&&X[0]*X[3]-X[1]*X[2]<0,ro=X?Math.atan2(X[1],X[0])
  case'circle':{const[x,y]=at(e);c.moveTo(x+e.r*k,y);c.arc(x,y,e.r*k,0,C.TAU);break}
  case'arc':{const[x,y]=at(e),a=ang(e.a0);c.moveTo(x+e.r*k*Math.cos(a),y+e.r*k*Math.sin(a));c.arc(x,y,e.r*k,a,ang(e.a0+C.sweep(e)),!mi);break}
  case'hatch':for(const l of e.loops){l.forEach((q,i)=>{const[x,y]=at(q);i?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()}break;
+ case'img':route(c,geo(e)[0].p,true);break;
  case'point':{const[x,y]=at(e);c.moveTo(x-3,y);c.lineTo(x+3,y);c.moveTo(x,y-3);c.lineTo(x,y+3)}}}
 /* ---- text: laid out once in drawing units, then painted at any zoom ----
    The size of letters comes from the real capital height of the font; where AutoCAD stored the width of the text, the widths are matched to it,
@@ -2997,7 +2998,7 @@ function typeset(e){let r=wrapC.get(e);if(r)return r;const wf=e.wf||1,h=e.h,G=e.
  for(const q of out)q.y+=dy;let bx=[1/0,-1/0];L.forEach((l,i)=>{const x=x0+(a[i]===1?l.x+(box-l.p.ir*h-l.x-l.ink)/2:a[i]===2?box-l.p.ir*h-l.ink:l.x);bx[0]=Math.min(bx[0],x);bx[1]=Math.max(bx[1],x+l.ink)});if(!(bx[1]>bx[0]))bx=[x0,x0+w];
  r={o:out,F,n:L.length,box:[bx[0],y+dy,bx[1],top+dy]};wrapC.set(e,r);return r}
 C.hook.box=e=>typeset(e).box;if(document.fonts)document.fonts.ready.then(()=>{wrapC=new WeakMap();capC=new Map();dirty()});
-const hue=q=>{const c=q.rgb||(q.col?C.ACI[q.col]:null);return c==='#000'||c==='#000000'||c==='#ffffff'?'#f0f3f5':c==='#0000ff'?'#4a6cff':c};
+const hue=q=>{const c=q.rgb||(q.col?C.ACI[q.col]:null);return c==='#000'||c==='#000000'||c==='#ffffff'?'#f0f3f5':c==='#0000ff'?'#2b35ff':c};
 function text(c,e,col){const a=X?C.M.mul(X,C.textM(e)):C.textM(e),k=view.k,up=Math.hypot(a[2],a[3])*k,h=e.h*up,cc=c.fillStyle;if(h<.6||h>2e4)return;const[x,y]=S({x:a[4],y:a[5]});
  if(h<2.2){const b=typeset(e).box,Z=(u,v)=>[x+(a[0]*u+a[2]*v)*k,y-(a[1]*u+a[3]*v)*k];c.globalAlpha=.7;c.beginPath();c.moveTo(...Z(b[0],b[1]));c.lineTo(...Z(b[2],b[1]));c.lineTo(...Z(b[2],b[3]));c.lineTo(...Z(b[0],b[3]));c.fill();c.globalAlpha=1;return}
  const L=typeset(e);c.textAlign='left';let nf='';for(const q of L.o){if(q.h<=0)continue;c.save();c.fillStyle=!col&&hue(q)||cc;c.transform(a[0]*k,-a[1]*k,a[2]*k,-a[3]*k,x,y);c.translate(q.x,q.y);if(q.bar){c.fillRect(0,0,q.w,q.t)}else{if(q.ob)c.transform(1,0,Math.tan(q.ob),1,0,0);c.scale(q.sx,-q.z);c.font=q.f;if(q.ls&&'letterSpacing'in c)c.letterSpacing=q.ls+'px';c.fillText(q.s,0,0)}c.restore()}}
@@ -3007,7 +3008,14 @@ function dashOf(e){const l=e.ln||(D.layers[e.lay]||{}).ln;if(!l||!l.d.length)ret
  const k=view.k*XK*(e.ls||1)*(D.lts||1);if(q.per*k<4)return null;return q.d.map((x,i)=>i%2?x*k:Math.max(x*k,1))}
 /* ---- while a whole view is painted: strokes of one colour are collected, dots that fall on the same pixel are painted once ---- */
 let ink=null;const inkOut=()=>{if(ink&&ink.n){ink.c.strokeStyle=ink.col;ink.c.stroke();ink.n=0}if(ink)ink.col=null};
-function dot(c,x,y,cc){if(ink){const i=x|0,j=y|0;if(i<0||j<0||i>=ink.W||j>=ink.H)return;let v=ink.ids.get(cc);if(!v)ink.ids.set(cc,v=ink.ids.size+1);const p=j*ink.W+i;if(ink.m[p]===v)return;ink.m[p]=v;c.fillStyle=cc;c.fillRect(i,j,1,1)}else{c.fillStyle=cc;c.fillRect(x,y,1,1)}}
+function dot(c,x,y,cc){if(ink){const i=x|0,j=y|0;if(i<0||j<0||i>=ink.W||j>=ink.H)return;let v=ink.ids.get(cc);if(!v)ink.ids.set(cc,v=++ink.next);const p=j*ink.W+i;if(ink.m[p]===v)return;ink.m[p]=v;c.fillStyle=cc;c.fillRect(i,j,1,1)}else{c.fillStyle=cc;c.fillRect(x,y,1,1)}}
+/* pictures: decoded once by the browser from the bytes in the drawing; until then, and for files outside the drawing, only the frame */
+const bmpC=new WeakMap(),BG='#191c1f';
+function bmp(im){let q=bmpC.get(im);if(!q){q={};bmpC.set(im,q);const f=im.d&&C.oleImage(im.d);if(f)createImageBitmap(new Blob([f.d],{type:f.type})).then(b=>{q.b=b;for(const d of docs)d===act?dirty():inDoc(d,paint)},()=>{q.bad=true})}return q.b}
+function picture(c,e,cc){const p=geo(e)[0].p,[x0,y0]=at({x:p[6],y:p[7]}),[x1,y1]=at({x:p[4],y:p[5]}),[x2,y2]=at({x:p[0],y:p[1]}),b=bmp(e.im);if(b){c.save();c.transform((x1-x0)/b.width,(y1-y0)/b.width,(x2-x0)/b.height,(y2-y0)/b.height,x0,y0);c.imageSmoothingQuality='high';c.drawImage(b,0,0);c.restore();return}
+ c.strokeStyle=cc;c.beginPath();route(c,p,true);c.stroke();const w=Math.hypot(x1-x0,y1-y0),t=e.im.name||'Gömülü nesne',z=Math.min(16,w/t.length*1.5);if(z>5){c.save();c.transform((x1-x0)/w,(y1-y0)/w,(x2-x0)/(Math.hypot(x2-x0,y2-y0)||1),(y2-y0)/(Math.hypot(x2-x0,y2-y0)||1),(x1+x2)/2,(y1+y2)/2);c.fillStyle=cc;c.font=z+'px Inter,sans-serif';c.textAlign='center';c.fillText(t,0,z/3);c.restore()}}
+/* lineweight on screen, as AutoCAD shows it: the usual 0.25 mm and thinner is one pixel */
+const thick=e=>{if(!D.lwd)return 0;const w=e.lw??(D.layers[e.lay]||{}).lw;return w>25?Math.max(2,Math.round(w*.042)):0};
 /* the shared parts of a block, read in block coordinates */
 function insert(c,e,col,ghost){const X0=X,K0=XK,S0=XS,L0=Lx,v=C.minv(e.m);if(!v)return;Lx=C.boxTo(Lx,v);X=X?C.M.mul(X,e.m):e.m;const a=Math.hypot(X[0],X[1]),b=Math.hypot(X[2],X[3]);XK=Math.sqrt(Math.abs(X[0]*X[3]-X[1]*X[2]));XS=Math.abs(a-b)<1e-6*(a+b)&&Math.abs(X[0]*X[2]+X[1]*X[3])<1e-6*a*b;
  const kids=e.def.kids,B=C.boxes(e.def).a,px=.7/(view.k*Math.max(a,b));for(let i=0,j=0;i<kids.length;i++,j+=4){if(B[j+2]<Lx[0]||B[j]>Lx[2]||B[j+3]<Lx[1]||B[j+1]>Lx[3])continue;const k=kids[i];if(!ghost&&!vis(k))continue;if(B[j+2]-B[j]<px&&B[j+3]-B[j+1]<px&&k.t!=='point'){if(k.t==='hatch'&&B[j+2]-B[j]<px/7&&B[j+3]-B[j+1]<px/7)continue;const[x,y]=at({x:B[j],y:B[j+1]});dot(c,x,y,col||colour(k));continue}draw(c,k,col,ghost)}
@@ -3016,7 +3024,9 @@ function draw(c,e,col,ghost){const b=bb(e);if(b[2]<Lx[0]||b[0]>Lx[2]||b[3]<Lx[1]
  const k=view.k*XK,cc=col||colour(e);
  if(e.t==='text'){inkOut();c.fillStyle=cc;text(c,e,col);return}
  if((b[2]-b[0])*k<.7&&(b[3]-b[1])*k<.7&&e.t!=='point'){if(e.t==='hatch'&&!ghost&&Math.max(b[2]-b[0],b[3]-b[1])*k<.1)return;const[x,y]=at({x:b[0],y:b[1]});dot(c,x,y,cc);return}
- const w=ghost?0:e.w*k,ds=ghost||e.t==='hatch'||e.t==='point'?null:dashOf(e);
+ if(e.t==='img'&&!ghost){inkOut();picture(c,e,cc);return}
+ if(e.wipe&&!ghost){inkOut();if(ink)ink.ids.clear();c.beginPath();trace(c,e);c.fillStyle=BG;c.fill();return}
+ const w=ghost?0:Math.max((e.w||0)*k,thick(e)),ds=ghost||e.t==='hatch'||e.t==='point'?null:dashOf(e);
  if(ink&&!(w>1.5)&&!ds&&e.t!=='hatch'){if(ink.col!==cc||ink.n>3000){inkOut();ink.col=cc;c.beginPath()}trace(c,e);ink.n+=e.v?e.v.length:8;return}
  inkOut();c.beginPath();trace(c,e);if(e.t==='hatch'){if(!col&&!e.solid&&e.pat&&e.pat.lines.length&&pattern(c,e,cc,b))return;c.fillStyle=cc;c.globalAlpha=e.solid?.45:.16;c.fill('evenodd');c.globalAlpha=1;if(!col)return}
  c.strokeStyle=cc;if(ds)c.setLineDash(ds);if(w>1.5){const lw=c.lineWidth;c.lineWidth=w;c.stroke();c.lineWidth=lw}else c.stroke();if(ds)c.setLineDash([])}
@@ -3034,7 +3044,7 @@ function limits(){const a=U(0,H),b=U(W,0);Lx=[a.x,a.y,b.x,b.y]}
 const prep=c=>{const d=devicePixelRatio||1;c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,W,H)};
 let dots=null;function paint(){const t0=performance.now();clearTimeout(restT);limits();prep(g);g.lineWidth=1.15;
  const st=10**Math.ceil(Math.log10(26/view.k)),x0=Math.ceil(Lx[0]/st),x1=Lx[2]/st,y0=Math.ceil(Lx[1]/st),y1=Lx[3]/st;for(let i=x0;i<=x1;i++){const x=S({x:i*st,y:0})[0];g.fillStyle=i%10?'#23272b':'#2f353a';g.fillRect(x,0,1,H)}for(let i=y0;i<=y1;i++){const y=S({x:0,y:i*st})[1];g.fillStyle=i%10?'#23272b':'#2f353a';g.fillRect(0,y,W,1)}
- if(!dots||dots.length!==Math.ceil(W)*Math.ceil(H))dots=new Uint16Array(Math.ceil(W)*Math.ceil(H));else dots.fill(0);ink={c:g,col:null,n:0,ids:new Map(),m:dots,W:Math.ceil(W),H:Math.ceil(H)};
+ if(!dots||dots.length!==Math.ceil(W)*Math.ceil(H))dots=new Uint16Array(Math.ceil(W)*Math.ceil(H));else dots.fill(0);ink={c:g,col:null,n:0,ids:new Map(),next:0,m:dots,W:Math.ceil(W),H:Math.ceil(H)};
  try{for(const e of D.ents)if(vis(e))draw(g,e);inkOut()}finally{ink=null}cb.style.transform='';cb.pv={x:view.x,y:view.y,k:view.k,W,H,ms:performance.now()-t0}}
 const HL='#5cb3ff';
 /* round magnifier: the same drawing, 6x, around the locked point */
@@ -3084,10 +3094,10 @@ function segD(p,x,y,cl){let m=INF;const n=p.length;if(n===2)return Math.hypot(p[
 const nearB=(b,p,t)=>p.x>=b[0]-t&&p.x<=b[2]+t&&p.y>=b[1]-t&&p.y<=b[3]+t;
 function dTo(e,p,t){if(!vis(e)||!nearB(bb(e),p,t))return INF;if(e.t==='grp')return C.kidsIn(e,[p.x-t,p.y-t,p.x+t,p.y+t]).reduce((m,k)=>Math.min(m,dTo(k,p,t)),INF);if(e.t==='text')return C.inside(geo(e)[0].p,p.x,p.y)?t*.9:INF;return Math.min(...geo(e).map(q=>segD(q.p,p.x,p.y,q.c)))}
 function pick(p){const t=8*slop/view.k;let b=null,m=t;for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i],d=dTo(e,p,t);if(d<m){m=d;b=e}}
- if(!b)for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i];if(e.t==='hatch'&&vis(e)&&nearB(bb(e),p,0)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2)return e}return b}
+ if(!b)for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i];if(e.t==='hatch'&&!e.wipe&&vis(e)&&nearB(bb(e),p,0)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2)return e}return b}
 /* everything lying on the same spot, nearest and topmost first */
 function stack(p){const t=8*slop/view.k,L=[];for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i],d=dTo(e,p,t);if(d<t&&!locked(e))L.push([d,e])}
- if(!L.length)return D.ents.filter(e=>e.t==='hatch'&&vis(e)&&!locked(e)&&nearB(bb(e),p,0)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2).reverse();
+ if(!L.length)return D.ents.filter(e=>e.t==='hatch'&&!e.wipe&&vis(e)&&!locked(e)&&nearB(bb(e),p,0)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2).reverse();
  L.sort((a,b)=>a[0]-b[0]);const m=L[0][0]+3*slop/view.k;return L.filter(q=>q[0]<=m).map(q=>q[1])}
 let cyc=null,cycOn=true;try{cycOn=localStorage.getItem('secimListesi')!=='0'}catch{}
 const cycShut=()=>{if(cyc){cyc=null;$('cyc').hidden=true;req()}};
@@ -3299,6 +3309,7 @@ document.addEventListener('change',e=>{if(e.target.matches('input[type=checkbox]
 $('f').addEventListener('submit',e=>{e.preventDefault();const v=$('in').value;$('in').value='';enter(v)});$('ok').onclick=()=>{const v=$('in').value;$('in').value='';enter(v)};$('esc').onclick=esc;
 function tog(i){if(i==='osnap')osnap=!osnap;else if(i==='otrack'){otrack=!otrack;noRefs();try{localStorage.setItem('referans',otrack?'1':'0')}catch{}log(otrack?'Referans açık: bir köşenin üstünde kısa bekle, oradan dik ve yatay çizgi çıkar.':'Referans kapalı.')}else ortho=!ortho;$('otrack').classList.toggle('on',otrack);$('otrack').ariaPressed=otrack;$('osnap').classList.toggle('on',osnap);$('ortho').classList.toggle('on',ortho);$('osnap').ariaPressed=osnap;snapUi();$('ortho').ariaPressed=ortho}$('osnap').onclick=()=>tog('osnap');$('ortho').onclick=()=>tog('ortho');$('otrack').onclick=()=>{$('otrack').blur();tog('otrack')};$('otrack').classList.toggle('on',otrack);$('osnap').classList.add('on');
 {const b=$('ocyc'),f=()=>{b.classList.toggle('on',cycOn);b.ariaPressed=String(cycOn)};f();b.onclick=()=>{b.blur();cycOn=!cycOn;cycShut();try{localStorage.setItem('secimListesi',cycOn?'1':'0')}catch{}f();log(cycOn?'Seçim listesi açık: üst üste nesnelerde hangisini istediğini sorar.':'Seçim listesi kapalı: en yakındaki, üst üsteyse en üstteki seçilir.')}}
+$('lwt').onclick=()=>{$('lwt').blur();D={...D,lwd:!D.lwd};log(D.lwd?'Çizgi kalınlıkları gösteriliyor.':'Çizgi kalınlıkları gizli, bütün çizgiler ince.');dirty();ui();save()};
 {const K=$('keys'),mkB=(t,c,l,f)=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.className=c;b.ariaLabel=l;b.onclick=f;K.append(b)};
  for(const[t,l,x,y]of[['←','Sola',-1,0],['↑','Yukarı',0,1],['↓','Aşağı',0,-1],['→','Sağa',1,0]])mkB(t,'ar',l,()=>{const r=cmd&&cmd.r,d=num($('in').value.trim().replace(',','.'));if(!r||!r.from)return;if(!$('in').value.trim()||isNaN(d)){log('Önce mesafeyi yaz, sonra yön okuna bas.');$('in').focus();return}$('in').value='';$('in').blur();feed(lastPt={x:r.from.x+x*d,y:r.from.y+y*d})});
  for(const t of['@',';','<','-'])mkB(t,'ch',t,()=>{const i=$('in');i.setRangeText(t,i.selectionStart,i.selectionEnd,'end')});
@@ -3360,8 +3371,8 @@ const el=(t,p={},...k)=>{const n=Object.assign(document.createElement(t),p);n.ap
 const row=(l,n)=>{if(typeof n==='string')return el('div',{className:'r'},el('span',{textContent:l}),el('output',{textContent:n}));const i='p'+rid++;const c=n.matches('input,select')?n:null;if(c)c.id=i;return el('div',{className:'r'},c?el('label',{htmlFor:i,textContent:l}):el('span',{textContent:l}),n)};
 const inp=(v,f)=>{const n=el('input',{value:v,inputMode:'decimal'});n.onchange=()=>{const x=num(n.value);if(!isFinite(x)){log('Sayı gir.');ui()}else f(x)};n.onkeydown=e=>{if(e.key==='Enter')n.blur()};return n};
 const each=f=>replace(ids(picked().filter(e=>!locked(e)).map(f)));
-const TN={line:'Line',pl:'Polyline',circle:'Daire',arc:'Yay',text:'Yazı',hatch:'Tarama',point:'Nokta',grp:'Blok'};
-function ui(){const P=picked(),A=[],one=P.length===1?P[0]:null;let a=0,l=0,nl=0;for(const e of P){a+=areaC(e);const q=C.lenOf(e);l+=q;if(q)nl++}
+const TN={line:'Line',pl:'Polyline',circle:'Daire',arc:'Yay',text:'Yazı',hatch:'Tarama',point:'Nokta',img:'Resim',grp:'Blok'};
+function ui(){$('lwt').classList.toggle('on',!!D.lwd);$('lwt').ariaPressed=String(!!D.lwd);const P=picked(),A=[],one=P.length===1?P[0]:null;let a=0,l=0,nl=0;for(const e of P){a+=areaC(e);const q=C.lenOf(e);l+=q;if(q)nl++}
  /* readout */
  if(measure&&measure.cap){$('cap').textContent=measure.cap;$('big').textContent=measure.big;$('sub').textContent=measure.sub}
  else if(measure){$('cap').textContent=measure.d!=null?'Mesafe':measure.n>1?measure.n+' alanın toplamı':'Ölçülen alan';$('big').textContent=measure.d!=null?fM(measure.d):fA(measure.a);$('sub').textContent=measure.d!=null?(rawL(measure.d)?rawL(measure.d)+' · ':'')+'Δx '+nf(measure.dx)+' · Δy '+nf(measure.dy):(measure.l?'Çevre '+fM(measure.l):'')+(D.unit&&D.unit!=='m'?' · '+nf(measure.a,2)+' '+D.unit+'²':'')}
@@ -3382,7 +3393,7 @@ function ui(){const P=picked(),A=[],one=P.length===1?P[0]:null;let a=0,l=0,nl=0;
    if(e.t==='pl'&&n>2)A.push(el('div',{className:'acts'},el('button',{type:'button',textContent:'Bu köşeyi sil',onclick:()=>replace(ids([{...e,v:e.v.filter((w,j)=>j!==vi)}]))}),el('button',{type:'button',textContent:'Ardına köşe ekle',onclick:()=>{const w=e.v[(vi+1)%n];replace(ids([{...e,v:[...e.v.slice(0,vi+1),{x:(q.x+w.x)/2,y:(q.y+w.y)/2,z:q.z,b:0},...e.v.slice(vi+1)].map((r,j)=>j===vi?{...r,b:0}:r)}]))}})))}
   else if(one&&one.r){A.push(row('Yarıçap',inp(ed(one.r),r=>{if(r>0)each(x=>({...x,r}));else ui()})),row('Merkez X',inp(ed(one.x),x=>each(e=>({...e,x})))),row('Merkez Y',inp(ed(one.y),y=>each(e=>({...e,y})))),row(one.t==='circle'?'Çevre':'Yay boyu',nf(l,4)));if(a)A.push(row('Alan',nf(a,4)))}
   else if(one&&one.t==='text'){const t=el('input',{value:one.s.replace(/\n/g,' ↵ ')});t.onchange=()=>each(e=>C.retext(e,t.value.replace(/ ?↵ ?/g,'\n')));A.push(row('Metin',t),row('Yükseklik',inp(ed(one.h),h=>{if(h>0)each(e=>{const k=h/e.h,r={...e,h};for(const n of['ew','eh','tw','rh'])if(e[n])r[n]=e[n]*k;return r});else ui()})))}
-  else if(P.length&&P.every(e=>e.t==='hatch')){const h=P[0],nm=h.solid||!h.pat?'SOLID':h.pat.name,s=el('select');if(!PN2[nm])s.append(el('option',{value:nm,textContent:nm,selected:true}));for(const k in PN2)s.append(el('option',{value:k,textContent:PN2[k],selected:k===nm}));
+  else if(P.length&&P.every(e=>e.t==='hatch'&&!e.wipe)){const h=P[0],nm=h.solid||!h.pat?'SOLID':h.pat.name,s=el('select');if(!PN2[nm])s.append(el('option',{value:nm,textContent:nm,selected:true}));for(const k in PN2)s.append(el('option',{value:k,textContent:PN2[k],selected:k===nm}));
    s.onchange=()=>{if(!PN2[s.value])return;HS.name=s.value;keepHS();each(e=>e.t==='hatch'?{...e,...hatchOf(e.loops,s.value,e.pat?e.pat.ang:0,e.mine&&e.pat?e.pat.scale:0)}:e)};A.push(row(P.length>1?'Toplam alan':'Alan',nf(a,4)),row('Desen',s));
    if(h.pat&&!h.solid)A.push(row('Desen açısı',inp(ed(h.pat.ang*180/Math.PI),v=>each(e=>e.pat?{...e,pat:C.turnPat(e.pat,v*Math.PI/180,e.pat.scale)}:e))),row('Desen ölçeği',inp(ed(h.pat.scale),v=>{if(v>0)each(e=>e.pat?{...e,pat:C.turnPat(e.pat,e.pat.ang,v)}:e);else ui()})))}
   else if(one&&one.t==='grp')A.push(row('İçindeki nesne',nf((one.def||one).kids.length)));
@@ -3409,14 +3420,14 @@ async function getLib(){if(lib)return lib;if(!self.createModule)await new Promis
 async function readFile(f){let er;for(let i=0;i<3;i++){try{return await(i===1?new Promise((y,n)=>{const r=new FileReader;r.onload=()=>y(r.result);r.onerror=()=>n(r.error);r.readAsArrayBuffer(f)}):f.arrayBuffer())}catch(e){er=e;await new Promise(r=>setTimeout(r,400))}}er.reading=true;throw er}
 /* the DWG reader runs in a worker that is ended afterwards: the page stays alive and the reader's memory is given back.
    The worker is built from the page's own files, so it keeps the page's no-network rule. Null: not possible here, read on the page */
-const WK=`onmessage=async e=>{const q=e.data;try{let L=self['libredwg-web'].LibreDwg.createByWasmInstance(await createModule({wasmBinary:q.wasm,locateFile:f=>f}));q.wasm=null;postMessage({ready:1});onmessage=e=>{const q=e.data;try{const p=L.dwg_read_data(q.buf,q.type);q.buf=null;if(!p)throw Error('Dosya okunamadı');postMessage({say:'Çizim hazırlanıyor…'});let db=L.convert(p);try{L.dwg_free(p)}catch{}L=null;CAD.setUid(q.uid);const r=CAD.fromDb(db,true);db=null;postMessage({r})}catch(e){postMessage({err:String(e&&e.message||e)})}}}catch(e){postMessage({no:String(e)})}}`;
+const WK=`onmessage=async e=>{const q=e.data;try{let L=self['libredwg-web'].LibreDwg.createByWasmInstance(await createModule({wasmBinary:q.wasm,locateFile:f=>f}));q.wasm=null;postMessage({ready:1});onmessage=e=>{const q=e.data;try{const p=L.dwg_read_data(q.buf,q.type);q.buf=null;if(!p)throw Error('Dosya okunamadı');postMessage({say:'Çizim hazırlanıyor…'});let db=L.convert(p);db.sort=CAD.sortsOf(L,p);try{L.dwg_free(p)}catch{}L=null;CAD.setUid(q.uid);const r=CAD.fromDb(db,true);db=null;postMessage({r})}catch(e){postMessage({err:String(e&&e.message||e)})}}}catch(e){postMessage({no:String(e)})}}`;
 async function readerJob(buf,type){if(!self.Worker||$('wasmgz'))return null;let url,w;try{const[a,b,m]=await Promise.all(['cad.js','libredwg.js'].map(f=>fetch(f).then(r=>{if(!r.ok)throw Error(f);return r.text()})).concat(getWasm()));url=URL.createObjectURL(new Blob([a,'\n;',b,'\n;',WK],{type:'text/javascript'}));w=new Worker(url);
   const uid=C.nid()+1;C.setUid(uid+3e6);
   return await new Promise((y,n)=>{let ready=false;w.onerror=e=>{e.preventDefault();ready?n(Error('Dosya okunurken bellek yetmedi')):y(null)};w.onmessage=({data:d})=>{if(d.ready){ready=true;wait('Çizim okunuyor, büyük dosyada biraz sürebilir…');w.postMessage({buf,type,uid},[buf])}else if(d.say)wait(d.say);else if(d.r)y(d.r);else if(d.err)n(Error(d.err));else y(null)};w.postMessage({wasm:m},[m])})}
  catch(e){if(w)throw e;return null}finally{if(w)w.terminate();if(url)URL.revokeObjectURL(url)}}
 async function open(file){if(!file)return;stop();try{wait('“'+file.name+'” açılıyor…');const buf=await readFile(file),hd=new TextDecoder('latin1').decode(new Uint8Array(buf,0,Math.min(22,buf.byteLength)));let db,r=null,dwg=/^AC(10|1\.|2\.)/.test(hd);await tick();
-  if(dwg||hd.startsWith('AutoCAD Binary DXF')){r=await readerJob(buf,dwg?0:1);if(!r){const L=await getLib();wait('Çizim okunuyor, büyük dosyada biraz sürebilir…');await tick();const p=L.dwg_read_data(buf,dwg?0:1);if(!p)throw Error('Dosya okunamadı');db=L.convert(p);try{L.dwg_free(p)}catch{}dwg=true}}else db=C.parseDxf(C.decode(buf));
-  r=r||C.fromDb(db,dwg);db=null;if(!r.doc.ents.length)throw Error('Dosyada gösterilebilecek 2B nesne bulunamadı');putDoc({...r.doc,name:file.name});const s=Object.entries(r.skip);const n=s.reduce((a,b)=>a+b[1],0);log(nf(D.ents.length)+' nesne açıldı.'+(n?' '+n+' nesne desteklenmiyor, kaydedersen yeni dosyada olmaz: '+s.map(x=>x[0]).join(', ')+'.':'')+(h=>h?' '+h+' katman dosyada gizli, öyle bırakıldı.':'')(Object.values(D.layers).filter(l=>l.org).length)+(r.nclip?' '+r.nclip+' blok XCLIP sınırından kesildi.':'')+(r.cut?' Çizim çok büyük, bir kısmı alınmadı.':''));return true}
+  if(dwg||hd.startsWith('AutoCAD Binary DXF')){r=await readerJob(buf,dwg?0:1);if(!r){const L=await getLib();wait('Çizim okunuyor, büyük dosyada biraz sürebilir…');await tick();const p=L.dwg_read_data(buf,dwg?0:1);if(!p)throw Error('Dosya okunamadı');db=L.convert(p);db.sort=C.sortsOf(L,p);try{L.dwg_free(p)}catch{}dwg=true}}else db=C.parseDxf(C.decode(buf));
+  r=r||C.fromDb(db,dwg);db=null;if(!r.doc.ents.length)throw Error('Dosyada gösterilebilecek 2B nesne bulunamadı');putDoc({...r.doc,name:file.name});const s=Object.entries(r.skip);const n=s.reduce((a,b)=>a+b[1],0);log(nf(D.ents.length)+' nesne açıldı.'+(n?' '+n+' nesne desteklenmiyor, kaydedersen yeni dosyada olmaz: '+s.map(x=>x[0]).join(', ')+'.':'')+(h=>h?' '+h+' katman dosyada gizli, öyle bırakıldı.':'')(Object.values(D.layers).filter(l=>l.org).length)+(r.nclip?' '+r.nclip+' blok XCLIP sınırından kesildi.':'')+(r.missing&&r.missing.length?' Çizimin dışındaki resim dosyaları yalnız çerçeve olarak görünür ve kaydedilen dosyaya geçmez: '+r.missing.slice(0,5).join(', ')+'.':'')+(r.cut?' Çizim çok büyük, bir kısmı alınmadı.':''));return true}
  catch(e){console.error(e);log(e.reading?'“'+file.name+'” cihazdan okunamadı, çizimde sorun yok. '+(IOS?'Dosyalar uygulamasında dosyaya bir kez dokunup inmesini bekle, sonra yeniden aç.':'Dosyayı bu cihaza kopyalayıp yeniden dene.'):'Açılamadı: '+(e.message||e)+'. Dosya bozuk ya da desteklenmeyen sürüm olabilir; DXF olarak kaydedilmiş hâlini dene.')}finally{wait('')}}
 const openAll=async l=>{let k=0;for(const f of l)if(await open(f))k++;if(k>1)log((k<l.length?l.length+' dosyadan '+k+' tanesi':k+' dosya')+' açıldı. Yan yana görmek için Yan yana’ya bas, aralarında üstteki sekmelerle geç.')};
 $('file').onclick=()=>{$('file').value=''};$('file').onchange=e=>openAll([...e.target.files]);
@@ -3429,7 +3440,7 @@ async function out(){const from=act;if(!D.ents.length){log('Kaydedilecek nesne y
  const a=el('a',{href:URL.createObjectURL(new Blob([t],{type:'application/dxf'})),download:nm+'.dxf'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);log(nm+'.dxf indirildi.');chg=false;save();tabsUi();return true}
 /* ---- desktop app: install button, icon and version. The installed app always loads the published version ----
    Raise VER on every publish: people see it in the panel and in the message after an update. */
-const VER='28.12.2026-1';$('ver').textContent='Sürüm '+VER+'.';let fresh='',hv=null,started=false;
+const VER='28.12.2026-2';$('ver').textContent='Sürüm '+VER+'.';let fresh='',hv=null,started=false;
 try{const v=localStorage.getItem('surum');if(v!==VER){if(v)fresh=' Uygulama güncellendi, sürüm '+VER+'.';localStorage.setItem('surum',VER)}}catch{}
 function icon(n=256,full=0){const c=el('canvas',{width:n,height:n}),x=c.getContext('2d'),B='#191c1f',Y='#ffd21f';x.scale(n/256,n/256);x.fillStyle=B;x.beginPath();full?x.rect(0,0,256,256):x.roundRect(6,6,244,244,46);x.fill();if(full){x.translate(128,128);x.scale(.8,.8);x.translate(-128,-128)}
  const P=[[44,46],[212,46],[212,98],[154,98],[154,212],[102,212],[102,98],[44,98]];x.lineJoin='miter';x.beginPath();P.forEach(p=>x.lineTo(...p));x.closePath();x.fillStyle='#1f7ae0';x.fill();x.strokeStyle=Y;x.lineWidth=9;x.stroke();
