@@ -1,6 +1,10 @@
 /* Geometry, DWG/DXF reading and DXF writing. Entities are plain, immutable objects:
    line/pl {v:[{x,y,z,b}],closed,w}  circle {x,y,r}  arc {x,y,r,a0,a1}  text {x,y,h,rot,s,ha,va}
-   hatch {loops:[[{x,y}]],solid,pat}  point {x,y}  grp {name,kids}.  col: 256 = layer, 0 = block, else ACI; rgb overrides. */
+   hatch {loops:[[{x,y}]],solid,pat}  point {x,y}  col: 256 = layer, 0 = block, else ACI; rgb overrides; cl: layer that gives the colour when it is not lay.
+   grp {name,kids} or, for a block, grp {name,def:{kids},m}: def is shared by every insert of the block, m puts it in the drawing. Read the parts with kidsOf / kidsIn.
+   ln {n,d}: own linetype (name, dash lengths) with scale ls; without it the layer's.
+   text extras: raw = MTEXT with its formatting (s is the plain text), f {n,b,i} font, wf width factor, ww box width, ew/eh size measured by AutoCAD, tw true width,
+   ld line spacing [factor, exact], ob slant, mi mirrored, rh the height that absolute heights inside raw belong to. */
 const CAD=(()=>{
 const TAU=Math.PI*2,rad=d=>d*Math.PI/180,norm=a=>((a%TAU)+TAU)%TAU;
 let uid=1;const nid=()=>uid++;const setUid=n=>{uid=Math.max(uid,n)};
@@ -21,20 +25,39 @@ function flatV(v,closed){const o=[];const n=v.length,m=closed?n:n-1;for(let i=0;
 function flatArc(x,y,r,a0,sw){const k=Math.max(2,Math.ceil(Math.abs(sw)/.09)),o=[];for(let j=0;j<=k;j++){const a=a0+sw*j/k;o.push(x+r*Math.cos(a),y+r*Math.sin(a))}return o}
 const sweep=e=>{const s=norm(e.a1-e.a0);return s<1e-9?TAU:s};
 const G=new WeakMap(),B=new WeakMap();
+/* text coordinates (baseline direction, up) -> drawing. The page replaces hook.box by the size of the text as it is really drawn */
+const hook={box:null},textM=e=>{const c=Math.cos(e.rot||0),s=Math.sin(e.rot||0),k=e.mi?-1:1;return[c,s,-s*k,c*k,e.x,e.y]};
+function roughBox(e){const L=e.s.split('\n'),w=e.ew||e.tw||Math.min(e.ww||1e99,Math.max(...L.map(s=>s.length))*e.h*.8*(e.wf||1)),H=e.eh||e.h*(1+(L.length-1)*5/3),x0=-w*e.ha/2,y0=e.va===3?-H:e.va===2?-H/2:0;return[x0,y0,x0+w,y0+H]}
 /* geo: list of {p:[x,y,x,y...],c:closed} used for picking, box selection and containment */
 function geo(e){let g=G.get(e);if(g)return g;
  switch(e.t){case'line':case'pl':g=[{p:flatV(e.v,e.closed),c:!!e.closed}];break;
  case'circle':g=[{p:flatArc(e.x,e.y,e.r,0,TAU),c:true}];break;
  case'arc':g=[{p:flatArc(e.x,e.y,e.r,e.a0,sweep(e)),c:false}];break;
  case'hatch':g=e.loops.map(l=>({p:l.flatMap(q=>[q.x,q.y]),c:true}));break;
- case'text':{const L=e.s.split('\n'),w=Math.min(e.ww||1e99,Math.max(...L.map(s=>s.length))*e.h*.8*(e.wf||1)),H=e.h*(1+(L.length-1)*1.6),x0=-w*[0,.5,1][e.ha],y0=e.va===3?-H:e.va===2?-H/2:0,c=Math.cos(e.rot),s=Math.sin(e.rot),o=[];
-  for(const[a,b]of[[x0,y0],[x0+w,y0],[x0+w,y0+H],[x0,y0+H]])o.push(e.x+a*c-b*s,e.y+a*s+b*c);g=[{p:o,c:true}];break}
+ case'text':{const[x0,y0,x1,y1]=hook.box?hook.box(e):roughBox(e),m=textM(e),o=[];
+  for(const[a,b]of[[x0,y0],[x1,y0],[x1,y1],[x0,y1]])o.push(m[0]*a+m[2]*b+m[4],m[1]*a+m[3]*b+m[5]);g=[{p:o,c:true}];break}
  case'point':g=[{p:[e.x,e.y],c:false}];break;
  default:g=[]}
  G.set(e,g);return g}
 function bb(e){let b=B.get(e);if(b)return b;b=[1/0,1/0,-1/0,-1/0];
- if(e.kids)for(const k of e.kids)grow(b,bb(k));else for(const{p}of geo(e))for(let i=0;i<p.length;i+=2){const x=p[i],y=p[i+1];if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}
+ if(e.def){const m=e.m;if(!m[1]&&!m[2]||!m[0]&&!m[3]){const d=boxOf(e.def);if(d[0]<=d[2])for(const[x,y]of[[d[0],d[1]],[d[2],d[3]]]){const X=m[0]*x+m[2]*y+m[4],Y=m[1]*x+m[3]*y+m[5];grow(b,[X,Y,X,Y])}}else reach(e.def,m,b)}
+ else if(e.kids)for(const k of e.kids)grow(b,bb(k));else for(const{p}of geo(e))for(let i=0;i<p.length;i+=2){const x=p[i],y=p[i+1];if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}
  B.set(e,b);return b}
+/* ---- blocks: one shared definition, placed by a matrix ---- */
+const DB=new WeakMap(),KC=new WeakMap();
+/* boxes of all parts, 4 numbers each, for quick searching */
+function boxes(def){let r=DB.get(def);if(!r){const n=def.kids.length;r={a:new Float64Array(n*4),b:[1/0,1/0,-1/0,-1/0]};DB.set(def,r);for(let i=0;i<n;i++){const q=bb(def.kids[i]);r.a.set(q,i*4);grow(r.b,q)}}return r}
+const boxOf=def=>boxes(def).b;
+function reach(def,m,b){for(const k of def.kids){if(k.def)reach(k.def,M.mul(m,k.m),b);else if(k.kids)reach(k,m,b);else for(const{p}of geo(k))for(let i=0;i<p.length;i+=2){const x=m[0]*p[i]+m[2]*p[i+1]+m[4],y=m[1]*p[i]+m[3]*p[i+1]+m[5];if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}}}
+/* the parts of a block as they lie in the drawing; each part is made once and kept, so it can be compared */
+function kidAt(e,i){let c=KC.get(e);if(!c)KC.set(e,c=new Map());let k=c.get(i);if(!k)c.set(i,k=xf(e.def.kids[i],e.m));return k}
+const kidsOf=e=>e.kids||e.def.kids.map((k,i)=>kidAt(e,i));
+const boxTo=(b,m)=>{const r=[1/0,1/0,-1/0,-1/0];for(const x of[b[0],b[2]])for(const y of[b[1],b[3]]){const X=m[0]*x+m[2]*y+m[4],Y=m[1]*x+m[3]*y+m[5];grow(r,[X,Y,X,Y])}return r};
+function kidsIn(e,b){if(e.kids)return e.kids;const v=minv(e.m);if(!v||b.some(x=>!isFinite(x)))return kidsOf(e);const q=boxTo(b,v),t=1e-9*(Math.abs(q[0])+Math.abs(q[1])+Math.abs(q[2])+Math.abs(q[3])),{a}=boxes(e.def),o=[];for(let i=0,j=0;j<a.length;i++,j+=4)if(a[j]<=q[2]+t&&a[j+2]>=q[0]-t&&a[j+1]<=q[3]+t&&a[j+3]>=q[1]-t)o.push(kidAt(e,i));return o}
+const LC=new WeakMap(),laysIn=o=>{let s=LC.get(o);if(!s){s=new Set;LC.set(o,s);for(const k of o.kids){s.add(k.lay);if(k.cl)s.add(k.cl);if(k.t==='grp')for(const l of laysIn(k.def||k))s.add(l)}}return s};
+const laysOf=e=>e.t==='grp'?laysIn(e.def||e):new Set(e.cl?[e.lay,e.cl]:[e.lay]);
+/* every single object of a block, nested blocks opened */
+const leaves=(e,o=[])=>{if(e.t!=='grp')o.push(e);else for(const k of kidsOf(e))leaves(k,o);return o};
 function grow(b,c){b[0]=Math.min(b[0],c[0]);b[1]=Math.min(b[1],c[1]);b[2]=Math.max(b[2],c[2]);b[3]=Math.max(b[3],c[3])}
 function extents(ents){const b=[1/0,1/0,-1/0,-1/0];for(const e of ents)grow(b,bb(e));return b[0]<=b[2]?b:null}
 function ring(v,n){let a=0;const o=v[0];for(let i=1;i<n-1;i++)a+=(v[i].x-o.x)*(v[i+1].y-o.y)-(v[i+1].x-o.x)*(v[i].y-o.y);return a/2}
@@ -61,14 +84,19 @@ function xf(e,m){const[a,b,c,d,tx,ty]=m,P=q=>({...q,x:a*q.x+c*q.y+tx,y:b*q.x+d*q
  case'pl':if(!uni&&e.v.some(q=>q.b))return xf(toPl(e,flatV(e.v,e.closed),e.closed),m);return{...e,v:e.v.map(q=>{const r=P(q);if(mir&&r.b)r.b=-r.b;return r}),w:(e.w||0)*s};
  case'circle':return uni?{...P(e),r:e.r*s}:xf(toPl(e,geo(e)[0].p,true),m);
  case'arc':if(!uni)return xf(toPl(e,geo(e)[0].p,false),m);return{...P(e),r:e.r*s,a0:mir?ro-e.a1:e.a0+ro,a1:mir?ro-e.a0:e.a1+ro};
- case'text':{const k=Math.sqrt(Math.abs(a*d-b*c)),X=Math.cos(e.rot),Y=Math.sin(e.rot);return{...P(e),h:e.h*k,ww:e.ww&&e.ww*k,rot:Math.atan2(b*X+d*Y,a*X+c*Y)}}
+ case'text':{const X=Math.cos(e.rot),Y=Math.sin(e.rot),dx=a*X+c*Y,dy=b*X+d*Y,w=Math.hypot(dx,dy),h=w?Math.abs(a*d-b*c)/w:0,r={...P(e),h:e.h*h,rot:Math.atan2(dy,dx)};for(const n of['ww','ew','tw'])if(e[n])r[n]=e[n]*w;for(const n of['eh','rh'])if(e[n])r[n]=e[n]*h;
+  if(h&&Math.abs(w/h-1)>1e-6)r.wf=(e.wf||1)*w/h;if(mir)r.mi=!e.mi;
+  /* a tilted up direction becomes a slant */
+  if(!uni||e.ob){const k=e.mi?-1:1,t=Math.tan(e.ob||0),p=X*t-Y*k,q=Y*t+X*k,o=h?((a*p+c*q)*dx+(b*p+d*q)*dy)/w/h:0;if(Math.abs(o)>1e-6)r.ob=Math.atan(o);else delete r.ob}return r}
  case'point':return P(e);
  case'hatch':return{...e,loops:e.loops.map(l=>l.map(P)),pat:e.pat&&{...e.pat,ang:e.pat.ang+ro,scale:e.pat.scale*s,lines:e.pat.lines.map(l=>{const q=P({x:l.bx,y:l.by}),X=Math.cos(l.a),Y=Math.sin(l.a);return{a:Math.atan2(b*X+d*Y,a*X+c*Y),bx:q.x,by:q.y,ox:a*l.ox+c*l.oy,oy:b*l.ox+d*l.oy,d:l.d.map(t=>t*s)}})}};
- case'grp':return{...e,kids:e.kids.map(k=>xf(k,m))}}
+ case'grp':return e.def?{...e,m:M.mul(m,e.m)}:{...e,kids:e.kids.map(k=>xf(k,m))}}
  return e}
-const eachV=(e,f)=>e.kids?{...e,kids:e.kids.map(k=>eachV(k,f))}:f(e);
-const flatZ=e=>eachV(e,k=>({...k,z:0,...(k.v&&{v:k.v.map(q=>({...q,z:0}))})}));
-const zRange=e=>{let a=1/0,b=-1/0;eachV(e,k=>{for(const z of k.v?k.v.map(q=>q.z||0):[k.z||0]){a=Math.min(a,z);b=Math.max(b,z)}return k});return[a,b]};
+const FD=new WeakMap(),ZD=new WeakMap();
+const flatDef=d=>{let r=FD.get(d);if(!r)FD.set(d,r=zDef(d).some(z=>z)?{kids:d.kids.map(flatZ)}:d);return r};
+const flatZ=e=>e.def?{...e,def:flatDef(e.def)}:e.kids?{...e,kids:e.kids.map(flatZ)}:{...e,z:0,...(e.v&&{v:e.v.map(q=>({...q,z:0}))})};
+const zDef=d=>{let r=ZD.get(d);if(!r){r=[1/0,-1/0];for(const k of d.kids){const q=zRange(k);r[0]=Math.min(r[0],q[0]);r[1]=Math.max(r[1],q[1])}ZD.set(d,r)}return r};
+const zRange=e=>{if(e.t==='grp')return zDef(e.def||e);let a=1/0,b=-1/0;for(const q of e.v||[e]){const z=q.z||0;if(z<a)a=z;if(z>b)b=z}return[a,b]};
 
 /* ---- join lines, arcs and open polylines into polylines ---- */
 function join(list){const ps=[],tol=Math.max(1e-9,(()=>{const b=extents(list);return Math.hypot(b[2]-b[0],b[3]-b[1])*1e-5})());
@@ -81,7 +109,8 @@ function join(list){const ps=[],tol=Math.max(1e-9,(()=>{const b=extents(list);re
   if(n===1&&!closed){out.push(c.e);continue}
   const e=c.e;out.push({t:'pl',id:nid(),lay:e.lay,col:e.col,rgb:e.rgb,w:e.w||0,closed,v:c.v})}
  return out}
-function explode(e){if(e.t==='grp')return e.kids.map(k=>({...k,id:nid()}));
+/* one level, as AutoCAD does; a block that also carries attributes is one level too */
+function explode(e){if(e.t==='grp')return kidsOf(e).flatMap(k=>e.kids&&k.def&&k.name===e.name?kidsOf(k):[k]).map(k=>({...k,id:nid()}));
  if(e.t!=='pl')return[e];const n=e.v.length,o=[],base={lay:e.lay,col:e.col,rgb:e.rgb};for(let i=0;i<(e.closed?n:n-1);i++){const p=e.v[i],q=e.v[(i+1)%n];if(dist(p,q)<1e-12)continue;
   if(p.b){const c=bulgeArc(p,q,p.b),z=c.a0+c.th;o.push({...base,id:nid(),t:'arc',x:c.x,y:c.y,r:c.r,a0:c.th>0?c.a0:z,a1:c.th>0?z:c.a0,z:p.z})}else o.push({...base,id:nid(),t:'line',v:[{...p,b:0},{...q,b:0}]})}return o}
 
@@ -145,6 +174,7 @@ function cutPoly(sub,cl){const ccw=ring(cl,cl.length)>0?1:-1;let o=sub;for(let i
 function clip(kids,R){const F=R.flatMap(q=>[q.x,q.y]),n=F.length,B0=[1/0,1/0,-1/0,-1/0],out=[],cvx=convex(R);for(const q of R)grow(B0,[q.x,q.y,q.x,q.y]);
  const cuts=(ax,ay,bx,by)=>{const t=[];for(let i=0,j=n-2;i<n;j=i,i+=2){const dx=F[i]-F[j],dy=F[i+1]-F[j+1],q=(bx-ax)*dy-(by-ay)*dx;if(Math.abs(q)<1e-14)continue;const s=((F[j]-ax)*dy-(F[j+1]-ay)*dx)/q,u=((F[j]-ax)*(by-ay)-(F[j+1]-ay)*(bx-ax))/q;if(s>1e-9&&s<1-1e-9&&u>=0&&u<=1)t.push(s)}return t.sort((a,b)=>a-b)};
  for(const e of kids){const b=bb(e);if(b[2]<B0[0]||b[0]>B0[2]||b[3]<B0[1]||b[1]>B0[3])continue;
+  if(e.t==='grp'){if(inside(F,b[0],b[1])&&![[0,1,2,1],[2,1,2,3],[2,3,0,3],[0,3,0,1]].some(q=>cuts(...q.map(i=>b[i])).length)){out.push(e);continue}const k=clip(kidsIn(e,B0),R);if(k.length)out.push({t:'grp',id:nid(),lay:e.lay,col:e.col,rgb:e.rgb,z:e.z,name:e.name,kids:k});continue}
   if(e.t==='text'||e.t==='point'){if(inside(F,(b[0]+b[2])/2,(b[1]+b[3])/2))out.push(e);continue}
   if(e.t==='hatch'){let hit=false,inn=false;for(const{p}of geo(e)){inn=inn||inside(F,p[0],p[1]);for(let i=0;i<p.length&&!hit;i+=2){const j=(i+2)%p.length;hit=cuts(p[i],p[i+1],p[j],p[j+1]).length>0}}
    if(!hit&&inn){out.push(e);continue}
@@ -166,6 +196,36 @@ const uni=s=>s.replace(/\\U\+([0-9a-f]{4})/gi,(_,h)=>String.fromCharCode(parseIn
 const pct=s=>uni(s||'').replace(/%%([cdpuo%])/gi,(_,c)=>({c:'Ø',d:'°',p:'±',u:'',o:'','%':'%'})[c.toLowerCase()]);
 const mtx=s=>pct(uni(s||'').replace(/\\\\/g,'\u0001').replace(/\\\{/g,'\u0002').replace(/\\\}/g,'\u0003').replace(/\\P/g,'\n').replace(/\\~/g,' ').replace(/\\S([^;]*?)[\^#\/]([^;]*);/g,'$1/$2').replace(/\\[ACcFfHhQTWp][^;\\]*;/g,'').replace(/\\[LlOoKkNX]/g,'').replace(/[{}]/g,'').replace(/\u0001/g,'\\').replace(/\u0002/g,'{').replace(/\u0003/g,'}').replace(/\r/g,''));
 
+/* fonts by file name; a line font (.shx) has no counterpart in a browser and is drawn with the page's own font (null) */
+const FF={arial:'Arial',arialbd:'Arial|b',ariali:'Arial|i',arialbi:'Arial|bi',arialn:'Arial Narrow',arialnb:'Arial Narrow|b',ariblk:'Arial Black',calibri:'Calibri',calibrib:'Calibri|b',calibrii:'Calibri|i',calibril:'Calibri Light',cambria:'Cambria',times:'Times New Roman',timesbd:'Times New Roman|b',timesi:'Times New Roman|i',tahoma:'Tahoma',tahomabd:'Tahoma|b',verdana:'Verdana',verdanab:'Verdana|b',segoeui:'Segoe UI',segoeuib:'Segoe UI|b',segoeuil:'Segoe UI Light',seguisb:'Segoe UI Semibold',comic:'Comic Sans MS',comicbd:'Comic Sans MS|b',cour:'Courier New',courbd:'Courier New|b',consola:'Consolas',trebuc:'Trebuchet MS',georgia:'Georgia',gothic:'Century Gothic',malgun:'Malgun Gothic',micross:'Microsoft Sans Serif',swiss:'Swis721 BT',isocpeur:'ISOCPEUR',isocteur:'ISOCTEUR'};
+const fontOf=file=>{const m=/([^\\/]+?)(\.[a-z]{3})?$/i.exec(String(file||'').trim());if(!m||!/^\.(tt[fc]|otf)$/i.test(m[2]||''))return null;const[n,o='']=(FF[m[1].toLowerCase()]||m[1]).split('|');return{n,b:o.includes('b')?1:0,i:o.includes('i')?1:0}};
+/* MTEXT with its formatting -> paragraphs {al,il,ir,i1,runs:[{s,h,w,col,rgb,f,u,o,k,ob,tr,st}]}. h is relative to the text height; al null = follows the attachment point */
+function mparse(raw,H=1){const P=[];let st={h:1,w:1,tr:1},ps={al:null,il:0,ir:0,i1:0},buf='';const stack=[];let p;const np=()=>P.push(p={...ps,runs:[]}),flush=x=>{if(buf||x){p.runs.push({...st,s:buf,...x});buf=''}},set=o=>{flush();st={...st,...o}};np();
+ const n=raw.length;for(let i=0;i<n;i++){const c=raw[i];
+  if(c==='{'){flush();stack.push(st);continue}if(c==='}'){flush();st=stack.pop()||st;continue}
+  if(c==='\n'){flush();np();continue}if(c==='\r')continue;
+  if(c==='^'&&i+1<n){const d=raw[++i];if(d==='J'){flush();np()}else if(d==='I')buf+='\t';else if(d===' ')buf+='^';else if(d!=='M')buf+='^'+d;continue}
+  if(c==='%'&&raw[i+1]==='%'&&/[cdpuo%]/i.test(raw[i+2]||'')){buf+=pct(raw.slice(i,i+3));i+=2;continue}
+  if(c!=='\\'||i+1>=n){buf+=c;continue}
+  const d=raw[++i];
+  if('\\{}'.includes(d)){buf+=d;continue}if(d==='~'){buf+='\u00a0';continue}
+  if(d==='P'||d==='X'||d==='N'){flush();np();continue}
+  if(d==='U'&&raw[i+1]==='+'){buf+=String.fromCharCode(parseInt(raw.slice(i+2,i+6),16)||63);i+=5;continue}
+  if(d==='M'&&raw[i+1]==='+'){buf+='?';i+=6;continue}
+  if('LlOoKk'.includes(d)){set({[{l:'u',o:'o',k:'k'}[d.toLowerCase()]]:d<'a'?1:0});continue}
+  if('fFHWCcTQApS'.includes(d)){let j=i+1;while(j<n&&(raw[j]!==';'||d==='S'&&raw[j-1]==='\\'))j++;const a=raw.slice(i+1,j),v=parseFloat(a),x=/x\s*$/i.test(a);i=j;
+   if(d==='S'){const m=/^((?:\\.|[^\\^#\/])*)([\^#\/])([\s\S]*)$/.exec(a),un=s=>s.replace(/\\(.)/g,'$1').trim();flush(m?{st:[un(m[1]),un(m[3]),m[2]]}:{s:un(a)});continue}
+   if(d==='f'){const[n,...o]=a.split('|');set({f:{n:n.trim(),b:o.includes('b1')?1:0,i:o.includes('i1')?1:0}})}else if(d==='F')set({f:fontOf(a.split('|')[0])});
+   else if(d==='H'){if(v>0)set({h:x?st.h*v:v/H})}else if(d==='W'){if(v>0)set({w:x?st.w*v:v})}else if(d==='C')set(v>0&&v<256?{col:v,rgb:null}:{col:null,rgb:null});
+   else if(d==='c')set({rgb:isNaN(v)?null:'#'+[v&255,v>>8&255,v>>16&255].map(q=>q.toString(16).padStart(2,'0')).join('')});else if(d==='T'){if(v>0)set({tr:x?st.tr*v:v})}else if(d==='Q')set({ob:rad(v||0)});else if(d==='A')set({va:v||0});
+   else if(d==='p'){for(let q of a.split(',')){q=q.trim().replace(/^x(?=.)/,'');const k=q[0],w=parseFloat(q.slice(1));if(k==='q')ps.al={l:0,c:1,r:2,j:3,d:3}[q[1]]??null;else if(k==='i')ps.i1=w||0;else if(k==='l')ps.il=w||0;else if(k==='r')ps.ir=w||0;else if(k==='*')ps={al:null,il:0,ir:0,i1:0}}if(!p.runs.length&&!buf)Object.assign(p,ps)}
+   continue}
+  buf+=d}
+ flush();return P}
+const mesc=s=>s.replace(/\\/g,'\\\\').replace(/([{}])/g,'\\$1').replace(/\n/g,'\\P');
+/* new wording: it keeps the format of the beginning of the old text */
+function retext(e,s){const{raw,ew,eh,tw,...r}=e;if(raw){const p=mparse(raw,e.rh||e.h)[0],q=p.runs[0]||{};let o='';if(p.al!=null)o+='\\pxq'+'lcrj'[p.al]+';';if(q.f)o+=`\\f${q.f.n}|b${q.f.b}|i${q.f.i};`;if(q.h&&Math.abs(q.h-1)>1e-6)o+=`\\H${+q.h.toFixed(6)}x;`;if(q.w&&q.w!==1)o+=`\\W${q.w};`;if(q.col)o+=`\\C${q.col};`;if(o)r.raw=o+mesc(s);delete r.rh}if(e.fit){r.ha=0;delete r.fit}return{...r,s}}
+
 /* ---- splines and ellipses ---- */
 function spline(e){const c=e.controlPoints||[],p=Math.max(1,e.degree||3),k=e.knots||[],w=e.weights&&e.weights.length===c.length?e.weights:null,o=[];
  if(c.length>p&&k.length>=c.length+p+1){const n=c.length,u0=k[p],u1=k[n],N=Math.min(600,Math.max(24,(n-p)*12));
@@ -179,11 +239,15 @@ function ellipse(c,mx,my,ratio,a0,sw,sgn=1){const k=Math.max(8,Math.ceil(Math.ab
 /* ---- library/DXF database -> document ---- */
 function fromDb(db,isDwg){
  const layers={'0':{col:7}},blocks={},byHandle={},skip={};
- for(const l of db.tables.LAYER.entries){const o={col:Math.abs(l.colorIndex)||7};if(l.color!=null&&l.color!==0xffffff)o.rgb=int2hex(l.color);if(l.off||l.colorIndex<0)o.off=true;if(l.frozen)o.frz=true;if(o.off||o.frz)o.org=true;if(l.locked)o.lock=true;layers[l.name]=o}
+ /* linetypes: undefined = by layer, 0 = by block, else a shared {n,d} */
+ const SOLID={n:'Continuous',d:[]},lts={};for(const t of db.tables.LTYPE?db.tables.LTYPE.entries:[]){const d=(t.pattern||[]).map(p=>+p.elementLength||0);lts[(t.name||'').toUpperCase()]=d.some(x=>x<0)&&d.some(x=>x>=0)?{n:t.name,d}:SOLID}
+ const ltOf=n=>{n=(n||'').toUpperCase();return!n||n==='BYLAYER'?undefined:n==='BYBLOCK'?0:lts[n]||SOLID};
+ for(const l of db.tables.LAYER.entries){const o={col:Math.abs(l.colorIndex)||7};if(l.color!=null&&l.color!==0xffffff)o.rgb=int2hex(l.color);if(l.off||l.colorIndex<0)o.off=true;if(l.frozen)o.frz=true;if(o.off||o.frz)o.org=true;if(l.locked)o.lock=true;const t=ltOf(l.lineType);if(t&&t!==SOLID)o.ln=t;layers[l.name]=o}
+ const styles={};for(const s of db.tables.STYLE?db.tables.STYLE.entries:[])styles[(s.name||'').toUpperCase()]=s;
  let ms=null;for(const b of db.tables.BLOCK_RECORD.entries){blocks[b.name.toUpperCase()]=b;if(b.handle)byHandle[b.handle]=b;if(/^\*model_space$/i.test(b.name))ms=b}
  const O=db.objects||{},dict={},filt={},clips={};for(const d of O.DICTIONARY||[])dict[d.handle]=d;for(const f of O.SPATIAL_FILTER||[]){filt[f.handle]=f;const a=dict[f.ownerHandle],b=a&&dict[a.ownerHandle];if(b)clips[b.ownerHandle]=f}
  const clipOf=e=>{const a=dict[e.ownerDictionaryHardId],b=a&&a.entries&&dict[a.entries.ACAD_FILTER],f=(b&&b.entries&&filt[b.entries.SPATIAL])||clips[e.handle];return f&&f.clipBoundaryVisible!==false&&f.vertices&&f.vertices.length>1?f:null};
- let total=0,nclip=0;const LIM=600000,cache=new Map();
+ let total=0,nclip=0;const LIM=1500000,FLAT=400000;
  /* an object drawn on another plane keeps its own coordinate system (OCS), set by its normal. Null: the ordinary plan view */
  const axes=n=>{if(!n)return null;const l=Math.hypot(n.x,n.y,n.z);if(!(l>1e-9))return null;const N={x:n.x/l,y:n.y/l,z:n.z/l};if(N.z>0&&Math.abs(N.x)<1e-13&&Math.abs(N.y)<1e-13)return null;
   let X=Math.abs(N.x)<1/64&&Math.abs(N.y)<1/64?{x:N.z,y:0,z:-N.x}:{x:-N.y,y:N.x,z:0};const k=Math.hypot(X.x,X.y,X.z);X={x:X.x/k,y:X.y/k,z:X.z/k};return{X,N,Y:{x:N.y*X.z-N.z*X.y,y:N.z*X.x-N.x*X.z,z:N.x*X.y-N.y*X.x}}};
@@ -194,13 +258,18 @@ function fromDb(db,isDwg){
  const tiltEl=(e,N,s)=>{const M1=e.majorAxisEndPoint,z=M1.z||0,k=e.axisRatio,mx=(N.y*z-N.z*M1.y)*k,my=(N.z*M1.x-N.x*z)*k,n=Math.max(8,Math.ceil(s/TAU*96)),o=[];for(let i=0;i<=n;i++){const t=e.startAngle+s*i/n,c=Math.cos(t),q=Math.sin(t);o.push(e.center.x+c*M1.x+q*mx,e.center.y+c*M1.y+q*my)}return o};
  const scaleZ=(k,s)=>s==null||s===1||!s?k:k.v?{...k,v:k.v.map(q=>({...q,z:(q.z||0)*s}))}:{...k,z:(k.z||0)*s};
  const edgeOn=e=>e.t==='text'&&!(e.h>1e-9);
- function leafs(b,depth){let r=cache.get(b);if(r)return r;r=[];cache.set(b,r);if(depth<10)for(const e of b.entities)conv(e,r,depth,true);return r}
- function insert(b,m,base,out,depth){const kids=[];for(const k of leafs(b,depth+1)){if(++total>LIM)break;let q=xf(k,m);if(q.lay==='0')q={...q,lay:base.lay};if(q.col===0)q={...q,col:base.col,rgb:base.rgb};kids.push(q)}return kids}
- function conv(e,out,depth,inBlock){
-  if(e.isVisible===false)return;const base={id:nid(),lay:e.layer||'0',col:e.colorIndex==null?256:e.colorIndex,z:0};if(e.color!=null)base.rgb=int2hex(e.color);
+ /* a block is read once and shared by its inserts. When parts lie on layer 0 or are ByBlock they take the properties of the insert (inh): then once per such set */
+ const needs=new Map(),defs=new Map(),none=()=>({kids:[]});let flat=0;
+ const dep=b=>{let r=needs.get(b);if(r==null)needs.set(b,r=b.entities.some(e=>(e.layer||'0')==='0'||e.colorIndex===0||/^byblock$/i.test(e.lineType||'')));return r};
+ function defOf(b,inh,depth){if(depth>16)return none();let m=defs.get(b);if(!m)defs.set(b,m=new Map());const key=dep(b)?[inh.lay,inh.col,inh.rgb||'',inh.cl||'',inh.ln?inh.ln.n:inh.ln].join('|'):'';let d=m.get(key);if(d)return d;m.set(key,d=none());for(const e of b.entities){if(total>LIM)break;try{conv(e,d.kids,depth+1,inh)}catch(x){skip[e.type]=(skip[e.type]||0)+1}}return d}
+ const mk=(base,name,def,m)=>({...base,t:'grp',name,def,m});
+ const cssOf=(st,raw)=>{const s=styles[(st||'STANDARD').toUpperCase()];return{f:s?fontOf(s.font):null,wf:s&&s.widthFactor||1,ob:s&&s.obliqueAngle||0}};
+ function mtext(base,q){const st=cssOf(q.style),r={...base,t:'text',mt:true,ww:q.ww||0,x:q.p.x,y:q.p.y,z:q.p.z||0,h:q.h||1,rot:q.rot||0,s:mtx(q.text),ha:q.at%3,va:3-Math.floor(q.at/3)};if(!r.s.trim())return null;
+  if(/[\\{}^]|%%/.test(q.text.replace(/\\P/g,'')))r.raw=q.text;if(/\\H[\d.]+;/.test(q.text))r.rh=r.h;if(st.f)r.f=st.f;if(Math.abs(st.wf-1)>1e-9)r.wf=st.wf;if(st.ob)r.ob=st.ob;if(q.ew>0&&q.eh>0){r.ew=q.ew;r.eh=q.eh}if(q.ls>0&&(Math.abs(q.ls-1)>1e-9||q.lx===2))r.ld=[q.ls,q.lx===2?1:0];return r}
+ function conv(e,out,depth,inh){
+  if(e.isVisible===false)return;const base={id:nid(),lay:e.layer||'0',col:e.colorIndex==null?256:e.colorIndex,z:0};if(e.color!=null)base.rgb=int2hex(e.color);const lt=ltOf(e.lineType);if(lt)base.ln=lt;if(e.lineTypeScale>0&&e.lineTypeScale!==1)base.ls=e.lineTypeScale;
   if(!layers[base.lay])layers[base.lay]={col:7};
-  /* a block on a frozen layer hides everything in it, whatever layers its parts are on */
-  const hush=k=>layers[base.lay].frz?k.map(q=>({...q,lay:base.lay})):k;
+  if(inh){if(++total>LIM)return;if(base.col===0){base.col=inh.col;if(inh.rgb)base.rgb=inh.rgb;else delete base.rgb;if(inh.col===256&&!inh.rgb&&base.lay!=='0'&&base.lay!==(inh.cl||inh.lay))base.cl=inh.cl||inh.lay}if(lt===0&&inh.ln)base.ln=inh.ln;if(base.lay==='0'){base.lay=inh.lay;if(inh.cl&&base.col===256&&!base.rgb)base.cl=inh.cl}}
   let f=axes(e.extrusionDirection||e.type==='ATTRIB'&&e.text&&e.text.extrusionDirection),r=null;const V=(a,b=0,z=0)=>({x:a.x,y:a.y,z:a.z||z||0,b:b||0});
   switch(e.type){
   case'LINE':r={...base,t:'line',v:[V(e.startPoint),V(e.endPoint)]};f=null;break;
@@ -215,43 +284,55 @@ function fromDb(db,isDwg){
   case'MLINE':r={...base,t:'pl',closed:!!(e.flags&2),w:0,nm:'Çoklu çizgi',v:e.vertices.map(q=>V(q.vertex))};f=null;break;
   case'POINT':r={...base,t:'point',x:e.position.x,y:e.position.y,z:e.position.z||0};break;
   case'SOLID':case'TRACE':case'3DFACE':{const c=[e.corner1,e.corner2,e.corner4||e.corner3,e.corner3].filter(Boolean).map(q=>({x:q.x,y:q.y})),q=e.type==='3DFACE'?[e.corner1,e.corner2,e.corner3,e.corner4||e.corner3].map(q=>({x:q.x,y:q.y})):c;r=e.type==='3DFACE'?{...base,t:'pl',closed:true,w:0,v:q.map(p=>V(p))}:{...base,z:e.corner1.z||0,t:'hatch',solid:true,loops:[q]};break}
-  case'TEXT':case'ATTRIB':{const t=e.type==='ATTRIB'?e.text:e;if(e.type==='ATTRIB'&&(e.flags&1))return;const s=pct(t.text);if(!s.trim())return;const al=t.halign||t.valign,q=al&&t.endPoint&&(t.endPoint.x||t.endPoint.y)&&![3,5].includes(t.halign)?t.endPoint:t.startPoint;
-   r={...base,t:'text',x:q.x,y:q.y,z:t.elevation||0,h:t.textHeight||1,rot:t.rotation||0,wf:t.xScale||1,s,ha:t.halign===2?2:t.halign===1||t.halign===4?1:0,va:t.halign===4?2:t.valign||0};break}
-  case'MTEXT':{const s=mtx(e.text);if(!s.trim())return;const a=(e.attachmentPoint||1)-1,d=e.direction,rot=d&&(d.x||d.y)?Math.atan2(d.y,d.x):e.rotation||0;r={...base,t:'text',mt:true,ww:e.rectWidth||0,x:e.insertionPoint.x,y:e.insertionPoint.y,z:e.insertionPoint.z||0,h:e.textHeight||1,rot,s,ha:a%3,va:3-Math.floor(a/3)};f=null;break}
+  case'TEXT':case'ATTRIB':{const t=e.type==='ATTRIB'?e.text:e;if(e.type==='ATTRIB'&&(e.flags&1))return;const s=pct(t.text);if(!s.trim())return;const H=t.halign||0,fit=H===3||H===5,al=H||t.valign,has=t.endPoint&&(t.endPoint.x||t.endPoint.y),q=al&&has&&!fit?t.endPoint:t.startPoint,g=t.generationFlag||0,st=cssOf(t.styleName);
+   r={...base,t:'text',x:q.x,y:q.y,z:t.elevation||0,h:t.textHeight||1,rot:t.rotation||0,wf:t.xScale||1,s,ha:H===2?2:H===1||H===4?1:0,va:H===4?2:fit?0:t.valign||0};if(st.f)r.f=st.f;const ob=t.obliqueAngle||0;if(ob)r.ob=ob;
+   /* AutoCAD stores where the text starts and the point it is aligned to: together they give its true width */
+   if(al&&has){const dx=t.endPoint.x-t.startPoint.x,dy=t.endPoint.y-t.startPoint.y,w=dx*Math.cos(r.rot)+dy*Math.sin(r.rot);if(fit){r.tw=Math.hypot(dx,dy);r.fit=H;if(r.tw>0)r.rot=Math.atan2(dy,dx)}else if(r.ha&&w>0&&(t.startPoint.x||t.startPoint.y))r.tw=w*2/r.ha}
+   if(g&4)r.mi=true;if(g&2){r.mi=!r.mi;r.rot+=Math.PI}break}
+  case'MTEXT':{const d=e.direction;r=mtext(base,{text:e.text||'',p:e.insertionPoint,at:(e.attachmentPoint||1)-1,rot:d&&(d.x||d.y)?Math.atan2(d.y,d.x):e.rotation||0,h:e.textHeight,ww:e.rectWidth,ew:e.extentsWidth,eh:e.extentsHeight,ls:e.lineSpacing,lx:e.lineSpacingStyle,style:e.styleName});if(!r)return;if(f&&f.N.z<0)r.mi=true;f=null;break}
+  case'MULTILEADER':{const kids=[],P=(v)=>({x:v.x,y:v.y,z:0,b:0}),A=e.arrowheadSize||0;for(const L of e.leaderSections||[]){const z=L.lastLeaderLinePoint,g=L.doglegVector,n=L.doglegLength||0,end=z&&g&&e.doglegEnabled!==false&&n?{x:z.x+g.x*n,y:z.y+g.y*n}:null;for(const l of L.leaderLines||[]){const v=[...(l.vertices||[]),...(z?[z]:[]),...(end?[end]:[])].map(P);if(v.length<2||!e.leaderLineType)continue;
+     const a=v[0],b=v[1],d=dist(a,b);if(A>0&&d>A){const ux=(b.x-a.x)/d,uy=(b.y-a.y)/d,q={x:a.x+ux*A,y:a.y+uy*A},w=A/6;kids.push({...base,id:nid(),t:'hatch',solid:true,loops:[[{x:a.x,y:a.y},{x:q.x-uy*w,y:q.y+ux*w},{x:q.x+uy*w,y:q.y-ux*w}]]});v[0]=P(q)}kids.push({...base,id:nid(),t:'pl',closed:false,w:0,v})}}
+   if(e.textContent&&e.textAnchor){const d=e.textDirection,t=mtext({...base,id:nid()},{text:e.textContent,p:e.textAnchor,at:Math.max(0,Math.min(2,(e.textAttachmentPoint||1)-1)),rot:d&&(d.x||d.y)?Math.atan2(d.y,d.x):0,h:e.textHeight,ww:e.textWidth,ls:e.textLineSpacingFactor,lx:e.textLineSpacingStyle});if(t)kids.push(t)}
+   if(!kids.length){skip[e.type]=(skip[e.type]||0)+1;return}r={...base,t:'grp',name:'Not oku',kids};f=null;break}
   case'HATCH':{const loops=[];for(const p of e.boundaryPaths||[]){let l=[];if(p.vertices){const c=flatV(p.vertices.map(q=>({x:q.x,y:q.y,b:q.bulge||0})),true);for(let i=0;i<c.length;i+=2)l.push({x:c[i],y:c[i+1]})}
     else for(const g of p.edges||[]){let q=[];if(g.type===1)q=[g.start.x,g.start.y,g.end.x,g.end.y];else if(g.type===4)q=spline({...g,fitPoints:g.fitDatum});else{let s=norm(g.endAngle-g.startAngle);if(s<1e-6)s=TAU;const cw=g.isCCW===false||g.isCCW===0?-1:1;q=g.type===2?flatArc(g.center.x,g.center.y,g.radius,g.startAngle*cw,s*cw):ellipse(g.center,g.end.x,g.end.y,g.lengthOfMinorAxis,g.startAngle*cw,s*cw)}
      const pts=[];for(let i=0;i<q.length;i+=2)pts.push({x:q[i],y:q[i+1]});if(l.length&&pts.length>1){const z=l[l.length-1];if(dist(z,pts[pts.length-1])<dist(z,pts[0]))pts.reverse()}l.push(...pts)}
     if(l.length>2)loops.push(l)}
    if(!loops.length)return;r={...base,z:e.elevationPoint&&e.elevationPoint.z||0,t:'hatch',solid:!!e.solidFill,loops};if(!e.solidFill)r.pat={name:e.patternName||'USER',ang:e.patternAngle||0,scale:e.patternScale||1,lines:(e.definitionLines||[]).map(l=>({a:l.angle,bx:l.base.x,by:l.base.y,ox:l.offset.x,oy:l.offset.y,d:[...(l.dashLengths||[])]}))};break}
   case'INSERT':{const b=blocks[(e.name||'').toUpperCase()];if(!b||!b.entities.length){if(!(e.attribs||[]).length)return}const kids=[],p=e.insertionPoint,o=b&&b.basePoint||{x:0,y:0},c=Math.cos(e.rotation||0),s=Math.sin(e.rotation||0),sx=e.xScale||1,sy=e.yScale||1;
-   const cf=b&&clipOf(e),cr=cf&&clipRing(cf,extents(leafs(b,depth+1)));if(cr)nclip++;
-   if(b)for(let i=0;i<Math.max(1,e.columnCount||1);i++)for(let j=0;j<Math.max(1,e.rowCount||1);j++){const dx=i*(e.columnSpacing||0),dy=j*(e.rowSpacing||0);let m=M.mul([c,s,-s,c,p.x,p.y],M.mul([1,0,0,1,dx,dy],[sx,0,0,sy,-o.x*sx,-o.y*sy]));let part=insert(b,m,base,out,depth);if(cr)part=!cr.length?[]:clip(part,cr.map(q=>({x:m[0]*q.x+m[2]*q.y+m[4],y:m[1]*q.x+m[3]*q.y+m[5]})));for(const k of part){const q=f?toPlan(k.z||k.v?scaleZ(k,e.zScale):k,f,p.z||0):k;if(!edgeOn(q))kids.push(q)}}
-   for(const a of e.attribs||[])conv({...a,layer:a.layer||base.lay},kids,depth,false);
-   if(!kids.length)return;f=null;if(inBlock){out.push(...hush(kids));return}r={...base,t:'grp',name:e.name,kids};break}
-  case'DIMENSION':case'ACAD_TABLE':{const b=e.type==='DIMENSION'?blocks[(e.name||'').toUpperCase()]:byHandle[e.blockRecordHandle]||blocks[(e.name||'').toUpperCase()];const sp=e.type==='ACAD_TABLE'&&(e.startPoint||e.insertionPoint);const kids=b?insert(b,sp?M.move(sp.x,sp.y):[1,0,0,1,0,0],base,out,depth):[];if(!kids.length){skip[e.type]=(skip[e.type]||0)+1;return}if(inBlock){out.push(...hush(kids));return}r={...base,t:'grp',name:e.type==='DIMENSION'?'Ölçü':'Tablo',kids};f=null;break}
+   let d=b&&defOf(b,base,depth);if(d&&d.kids.length){const cf=clipOf(e),cr=cf&&clipRing(cf,boxOf(d));if(cr){nclip++;d={kids:cr.length?clip(d.kids,cr):[]}}}
+   if(d&&d.kids.length)for(let i=0;i<Math.max(1,e.columnCount||1);i++)for(let j=0;j<Math.max(1,e.rowCount||1);j++){const dx=i*(e.columnSpacing||0),dy=j*(e.rowSpacing||0),m=M.mul([c,s,-s,c,p.x,p.y],M.mul([1,0,0,1,dx,dy],[sx,0,0,sy,-o.x*sx,-o.y*sy])),g=mk({...base,id:nid()},e.name,d,m);
+    if(!f){kids.push(g);continue}
+    if(f.N.z<0&&Math.abs(f.N.x)<1e-9&&Math.abs(f.N.y)<1e-9&&!zDef(d).some(z=>z)){g.m=M.mul([f.X.x,f.X.y,f.Y.x,f.Y.y,0,0],m);kids.push(g);continue}
+    for(const k of leaves(g)){if(++flat>FLAT)break;const q=toPlan(scaleZ(k,e.zScale),f,p.z||0);if(!edgeOn(q))kids.push(q)}}
+   for(const a of e.attribs||[])conv({...a,layer:a.layer||base.lay},kids,depth,inh&&base);
+   if(!kids.length)return;f=null;r=kids.length===1&&kids[0].def?{...kids[0],id:base.id}:{...base,t:'grp',name:e.name,kids};break}
+  case'DIMENSION':case'ACAD_TABLE':{const b=e.type==='DIMENSION'?blocks[(e.name||'').toUpperCase()]:byHandle[e.blockRecordHandle]||blocks[(e.name||'').toUpperCase()],sp=e.type==='ACAD_TABLE'&&(e.startPoint||e.insertionPoint),d=b&&defOf(b,base,depth);if(!d||!d.kids.length){skip[e.type]=(skip[e.type]||0)+1;return}r=mk(base,e.type==='DIMENSION'?'Ölçü':'Tablo',d,sp?M.move(sp.x,sp.y):[1,0,0,1,0,0]);f=null;break}
   case'ATTDEF':case'VIEWPORT':case'SEQEND':return;
   default:skip[e.type]=(skip[e.type]||0)+1;return}
   if(f){r=toPlan(r,f);if(edgeOn(r))return}
   if(r.v&&(!r.v.length||r.v.some(q=>!isFinite(q.x+q.y))))return;
   out.push(r)}
  const src=ms&&ms.entities.length&&isDwg?ms.entities:db.entities.filter(e=>!e.isInPaperSpace),ents=[];
- for(const e of src){try{conv(e,ents,0,false)}catch(x){skip[e.type]=(skip[e.type]||0)+1}}
+ for(const e of src){try{conv(e,ents,0,null)}catch(x){skip[e.type]=(skip[e.type]||0)+1}}
  const iu=db.header&&(db.header.INSUNITS??db.header.$INSUNITS)||0;
- return{doc:{ents,layers,unit:({4:'mm',5:'cm',6:'m'})[iu]||''},skip,cut:total>LIM,nclip}}
+ const ls=db.header&&(db.header.LTSCALE??db.header.$LTSCALE);return{doc:{ents,layers,unit:({4:'mm',5:'cm',6:'m'})[iu]||'',...(ls>0&&ls!==1&&{lts:ls})},skip,cut:total>LIM||flat>FLAT,nclip}}
 
 /* ---- DXF text -> same database shape ---- */
 function decode(buf){const u=new Uint8Array(buf),head=new TextDecoder('latin1').decode(u.subarray(0,6000)),ver=(/\$ACADVER\s+1\s+(AC\d+)/.exec(head)||[])[1]||'',cp=(/\$DWGCODEPAGE\s+3\s+ANSI_(\d+)/i.exec(head)||[])[1];
  if(ver<'AC1021'&&ver){try{return new TextDecoder('windows-'+(cp||1254)).decode(u)}catch{}}
  try{return new TextDecoder('utf-8',{fatal:true}).decode(u)}catch{return new TextDecoder('windows-1254').decode(u)}}
 function parseDxf(txt){const L=txt.split(/\r\n|\n|\r/),n=L.length;let i=0;const next=()=>{const c=+L[i],v=L[i+1];i+=2;return[c,v]};
- const db={objects:{DICTIONARY:[],SPATIAL_FILTER:[]},header:{},entities:[],tables:{LAYER:{entries:[]},BLOCK_RECORD:{entries:[]}}};let sec='',tab='',blk=null,poly=null,lastIns=null,ok=false;
+ const db={objects:{DICTIONARY:[],SPATIAL_FILTER:[]},header:{},entities:[],tables:{LAYER:{entries:[]},BLOCK_RECORD:{entries:[]},LTYPE:{entries:[]},STYLE:{entries:[]}}};let sec='',tab='',blk=null,poly=null,lastIns=null,ok=false;
  while(i<n-1&&L[i].trim()==='')i++;
  const recs=function*(){let r=null;while(i<n-1){if(L[i].trim()==='999'){i+=2;continue}const[c,v]=next();if(c===0){if(r)yield r;r={T:v.trim(),g:[]}}else if(r)r.g.push([c,v])}if(r)yield r};
  for(const r of recs()){
-  if(r.T==='SECTION'){sec=(r.g.find(g=>g[0]===2)||[])[1]?.trim();ok=true;if(sec==='HEADER'){for(let k=0;k<r.g.length-1;k++)if(r.g[k][0]===9&&r.g[k][1].trim()==='$INSUNITS')db.header.INSUNITS=+r.g[k+1][1]}continue}
+  if(r.T==='SECTION'){sec=(r.g.find(g=>g[0]===2)||[])[1]?.trim();ok=true;if(sec==='HEADER'){for(let k=0;k<r.g.length-1;k++)if(r.g[k][0]===9&&r.g[k][1].trim()==='$INSUNITS')db.header.INSUNITS=+r.g[k+1][1];else if(r.g[k][0]===9&&r.g[k][1].trim()==='$LTSCALE')db.header.LTSCALE=+r.g[k+1][1]}continue}
   if(r.T==='ENDSEC'){sec='';continue}
   const f=(c,d)=>{const x=r.g.find(g=>g[0]===c);return x?(typeof d==='string'?x[1].trim():parseFloat(x[1])):d};
-  if(sec==='TABLES'){if(r.T==='LAYER')db.tables.LAYER.entries.push({name:uni(f(2,'0')),colorIndex:f(62,7),color:f(420,undefined),frozen:!!(f(70,0)&1),locked:!!(f(70,0)&4)});continue}
+  if(sec==='TABLES'){if(r.T==='LAYER')db.tables.LAYER.entries.push({name:uni(f(2,'0')),colorIndex:f(62,7),color:f(420,undefined),frozen:!!(f(70,0)&1),locked:!!(f(70,0)&4),lineType:uni(f(6,''))});
+   else if(r.T==='LTYPE')db.tables.LTYPE.entries.push({name:uni(f(2,'')),pattern:r.g.filter(g=>g[0]===49).map(g=>({elementLength:+g[1]}))});
+   else if(r.T==='STYLE')db.tables.STYLE.entries.push({name:uni(f(2,'')),font:uni(f(3,'')),widthFactor:f(41,1),obliqueAngle:rad(f(50,0))});continue}
   if(sec==='OBJECTS'&&(r.T==='DICTIONARY'||r.T==='SPATIAL_FILTER')){let own='',grp=0;for(const[c,v]of r.g){if(c===102)grp=v.trim()[0]==='{'?1:0;else if(c===330&&!grp&&!own)own=v.trim()}const o={handle:f(5,''),ownerHandle:own};
    if(r.T==='DICTIONARY'){o.entries={};let k;for(const[c,v]of r.g){if(c===3)k=v.trim();else if((c===350||c===360)&&k){o.entries[k]=v.trim();k=null}}db.objects.DICTIONARY.push(o)}
    else{o.vertices=[];const n=[];let q;for(const[c,v]of r.g){if(c===10)o.vertices.push(q={x:+v,y:0});else if(c===20&&q)q.y=+v;else if(c===40)n.push(+v)}o.clipBoundaryVisible=f(71,1)!==0;o.invertBlockMatrix=n.slice(-24,-12);o.matrix=n.slice(-12);db.objects.SPATIAL_FILTER.push(o)}continue}
@@ -259,7 +340,7 @@ function parseDxf(txt){const L=txt.split(/\r\n|\n|\r/),n=L.length;let i=0;const 
   if(r.T==='BLOCK'){blk={name:uni(f(2,'')),basePoint:{x:f(10,0),y:f(20,0)},entities:[]};db.tables.BLOCK_RECORD.entries.push(blk);continue}
   if(r.T==='ENDBLK'){blk=null;poly=null;continue}
   const dest=blk?blk.entities:db.entities,P=(c,z=true)=>({x:f(c,0),y:f(c+10,0),z:z?f(c+20,0):0}),A=c=>rad(f(c,0));
-  const xd=r.g.findIndex(g=>g[0]===102&&g[1].includes('ACAD_XDICTIONARY')),e={type:r.T,handle:f(5,''),ownerDictionaryHardId:xd>=0&&r.g[xd+1]?r.g[xd+1][1].trim():'',layer:uni(f(8,'0')),colorIndex:f(62,256),color:f(420,undefined),isVisible:f(60,0)!==1,isInPaperSpace:f(67,0)===1,extrusionDirection:{x:f(210,0),y:f(220,0),z:f(230,1)}};
+  const xd=r.g.findIndex(g=>g[0]===102&&g[1].includes('ACAD_XDICTIONARY')),e={type:r.T,handle:f(5,''),ownerDictionaryHardId:xd>=0&&r.g[xd+1]?r.g[xd+1][1].trim():'',layer:uni(f(8,'0')),colorIndex:f(62,256),color:f(420,undefined),lineType:uni(f(6,'')),lineTypeScale:f(48,1),isVisible:f(60,0)!==1,isInPaperSpace:f(67,0)===1,extrusionDirection:{x:f(210,0),y:f(220,0),z:f(230,1)}};
   switch(r.T){
   case'LINE':e.startPoint=P(10);e.endPoint=P(11);break;
   case'LWPOLYLINE':{e.flag=f(70,0);e.constantWidth=f(43,0);e.elevation=f(38,0);e.vertices=[];let q;for(const[c,v]of r.g){if(c===10)e.vertices.push(q={x:+v,y:0,bulge:0});else if(q){if(c===20)q.y=+v;else if(c===42)q.bulge=+v;else if(c===40)q.startWidth=+v}}break}
@@ -274,8 +355,8 @@ function parseDxf(txt){const L=txt.split(/\r\n|\n|\r/),n=L.length;let i=0;const 
   case'MLINE':{e.flags=f(71,0);e.vertices=[];let q;for(const[c,v]of r.g){if(c===11)e.vertices.push({vertex:q={x:+v,y:0,z:0}});else if(c===21&&q)q.y=+v}break}
   case'POINT':e.position=P(10);break;
   case'SOLID':case'TRACE':case'3DFACE':[10,11,12,13].forEach((c,k)=>e['corner'+(k+1)]=r.g.some(g=>g[0]===c)?P(c):null);break;
-  case'TEXT':case'ATTRIB':{const t={text:f(1,''),startPoint:P(10),endPoint:P(11),textHeight:f(40,1),rotation:A(50),xScale:f(41,1),halign:f(72,0),valign:f(r.T==='TEXT'?73:74,0),elevation:f(30,0)};if(r.T==='TEXT')Object.assign(e,t);else{e.text=t;e.flags=f(70,0);if(lastIns){lastIns.attribs.push(e);continue}}break}
-  case'MTEXT':e.text=r.g.filter(g=>g[0]===3).map(g=>g[1]).join('')+(r.g.find(g=>g[0]===1)||[0,''])[1];e.insertionPoint=P(10);e.textHeight=f(40,1);e.rectWidth=f(41,0);e.attachmentPoint=f(71,1);e.direction=r.g.some(g=>g[0]===11)?P(11):null;e.rotation=A(50);break;
+  case'TEXT':case'ATTRIB':{const t={text:f(1,''),startPoint:P(10),endPoint:P(11),textHeight:f(40,1),rotation:A(50),xScale:f(41,1),halign:f(72,0),valign:f(r.T==='TEXT'?73:74,0),elevation:f(30,0),styleName:uni(f(7,'')),obliqueAngle:A(51),generationFlag:f(71,0)};if(r.T==='TEXT')Object.assign(e,t);else{e.text=t;e.flags=f(70,0);if(lastIns){lastIns.attribs.push(e);continue}}break}
+  case'MTEXT':e.text=r.g.filter(g=>g[0]===3).map(g=>g[1]).join('')+(r.g.find(g=>g[0]===1)||[0,''])[1];e.insertionPoint=P(10);e.textHeight=f(40,1);e.rectWidth=f(41,0);e.attachmentPoint=f(71,1);e.direction=r.g.some(g=>g[0]===11)?P(11):null;e.rotation=A(50);e.styleName=uni(f(7,''));e.extentsWidth=f(42,0);e.extentsHeight=f(43,0);e.lineSpacingStyle=f(73,1);e.lineSpacing=f(44,1);break;
   case'INSERT':e.name=uni(f(2,''));e.insertionPoint=P(10);e.xScale=f(41,1);e.yScale=f(42,1);e.zScale=f(43,1);e.rotation=A(50);e.columnCount=f(70,1);e.rowCount=f(71,1);e.columnSpacing=f(44,0);e.rowSpacing=f(45,0);e.attribs=[];lastIns=f(66,0)?e:null;break;
   case'DIMENSION':case'ACAD_TABLE':e.name=uni(f(2,''));e.startPoint=P(10);break;
   case'HATCH':hatch(e,r.g);break}
@@ -293,8 +374,13 @@ function hatch(e,g){let i=g.findIndex(x=>x[0]===91);const v=c=>{const x=g.slice(
 /* ---- document -> DXF (AutoCAD 2000) ---- */
 function writeDxf(doc,tpl){let h=0x1000;const H=()=>(h++).toString(16).toUpperCase(),deg=a=>norm(a)*180/Math.PI,N=n=>{const s=String(+(+n).toPrecision(16));return/e/.test(s)?(+n).toFixed(12):s};
  const esc=s=>String(s).replace(/[^\x20-\x7e]/g,c=>'\\U+'+c.charCodeAt(0).toString(16).toUpperCase().padStart(4,'0')),lay=s=>esc(String(s).replace(/[<>\/\\":;?*|=`]/g,'_'))||'0';
- const MS='17',brec=[],blks=[];
- function one(e,own,o){const id=H(),p=(...a)=>{for(let i=0;i<a.length;i+=2)o.push(a[i],typeof a[i+1]==='number'&&(a[i]<60||(a[i]>=210&&a[i]<=230))?N(a[i+1]):a[i+1])},hd=t=>{p(0,t,5,id,330,own,100,'AcDbEntity',8,lay(e.lay));const c=e.rgb?near(e.rgb):e.col;if(c!==256&&c!=null)p(62,c)};
+ const MS='17',brec=[],blks=[],LT=new Map(),ST=new Map(),named=new Map();
+ const ltn=t=>{if(!t.d.length)return'Continuous';let n=LT.get(t);if(!n){n=lay(t.n);const used=new Set([...LT.values()].map(x=>x.toUpperCase()));let k=1,b=n;for(const[q,x]of LT)if(q.n===t.n&&String(q.d)===String(t.d)){LT.set(t,x);return x}while(used.has(n.toUpperCase())||/^(continuous|bylayer|byblock)$/i.test(n))n=b+'_'+k++;LT.set(t,n)}return n};
+ const sty=(f,ob=0)=>{if(!f)return'Standard';const k=f.n+'|'+f.b+f.i;let q=ST.get(k);if(!q){const file=Object.keys(FF).find(x=>FF[x]===f.n+(f.b||f.i?'|'+(f.b?'b':'')+(f.i?'i':''):''))||f.n;ST.set(k,q={n:lay(f.n+(f.b?' Kalin':'')+(f.i?' Italik':'')),file:esc(file)+'.ttf'})}return q.n};
+ /* one BLOCK for all inserts of the same definition; the blocks it contains are written before it */
+ const block=(name,o)=>{let nm=named.get(o);if(nm)return nm;const br=H();nm=lay(name||'GRUP').replace(/[^A-Za-z0-9_$-]/g,'_').slice(0,60)+'_'+br;named.set(o,nm);const b=[];for(const k of o.kids)one(k,br,b);brec.push(0,'BLOCK_RECORD',5,br,330,'9',100,'AcDbSymbolTableRecord',100,'AcDbBlockTableRecord',2,nm,340,'0');
+  blks.push(0,'BLOCK',5,H(),330,br,100,'AcDbEntity',8,'0',100,'AcDbBlockBegin',2,nm,70,0,10,'0.0',20,'0.0',30,'0.0',3,nm,1,'');for(const x of b)blks.push(x);blks.push(0,'ENDBLK',5,H(),330,br,100,'AcDbEntity',8,'0',100,'AcDbBlockEnd');return nm};
+ function one(e,own,o){const id=H(),p=(...a)=>{for(let i=0;i<a.length;i+=2)o.push(a[i],typeof a[i+1]==='number'&&(a[i]<60||(a[i]>=210&&a[i]<=230))?N(a[i+1]):a[i+1])},hd=t=>{p(0,t,5,id,330,own,100,'AcDbEntity',8,lay(e.lay));if(e.ln)p(6,ltn(e.ln));let c=e.rgb?near(e.rgb):e.col;if(c===256&&e.cl){const l=doc.layers[e.cl];if(l)c=l.rgb?near(l.rgb):l.col}if(c!==256&&c!=null)p(62,c);if(e.ls)p(48,e.ls)};
   switch(e.t){
   case'line':hd('LINE');p(100,'AcDbLine',10,e.v[0].x,20,e.v[0].y,30,e.v[0].z||0,11,e.v[1].x,21,e.v[1].y,31,e.v[1].z||0);break;
   case'pl':{const[a,b]=zRange(e);if(b-a>1e-9){hd('POLYLINE');p(100,'AcDb3dPolyline',66,1,10,0,20,0,30,0,70,e.closed?9:8);for(const q of e.v)p(0,'VERTEX',5,H(),330,id,100,'AcDbEntity',8,lay(e.lay),100,'AcDbVertex',100,'AcDb3dPolylineVertex',10,q.x,20,q.y,30,q.z||0,70,32);p(0,'SEQEND',5,H(),330,id,100,'AcDbEntity',8,lay(e.lay));break}
@@ -302,16 +388,22 @@ function writeDxf(doc,tpl){let h=0x1000;const H=()=>(h++).toString(16).toUpperCa
   case'circle':hd('CIRCLE');p(100,'AcDbCircle',10,e.x,20,e.y,30,e.z||0,40,e.r);break;
   case'arc':hd('ARC');p(100,'AcDbCircle',10,e.x,20,e.y,30,e.z||0,40,e.r,100,'AcDbArc',50,deg(e.a0),51,deg(e.a1));break;
   case'point':hd('POINT');p(100,'AcDbPoint',10,e.x,20,e.y,30,e.z||0);break;
-  case'text':if(e.mt||e.s.includes('\n')){hd('MTEXT');p(100,'AcDbMText',10,e.x,20,e.y,30,e.z||0,40,e.h,41,e.ww||0,71,(3-(e.va||1))*3+e.ha+1,72,5);let s=esc(e.s.replace(/\\/g,'\\\\').replace(/([{}])/g,'\\$1').replace(/\n/g,'\u0001')).replace(/\\U\+0001/g,'\\P');while(s.length>250){let k=250;const j=s.lastIndexOf('\\',249);if(j>240)k=j;p(3,s.slice(0,k));s=s.slice(k)}p(1,s,50,deg(e.rot))}
-   else{hd('TEXT');p(100,'AcDbText',10,e.x,20,e.y,30,e.z||0,40,e.h,1,esc(e.s.replace(/Ø/g,'%%c').replace(/°/g,'%%d').replace(/±/g,'%%p')),50,deg(e.rot),41,e.wf||1);if(e.ha||e.va)p(72,e.ha,11,e.x,21,e.y,31,e.z||0);p(100,'AcDbText');if(e.va)p(73,e.va)}break;
+  case'text':if(e.mt||e.raw||e.s.includes('\n')){hd('MTEXT');p(100,'AcDbMText',10,e.x,20,e.y,30,e.z||0,40,e.h,41,e.ww||0,71,(3-(e.va||1))*3+e.ha+1,72,5);let s=e.raw||mesc(e.s);if(e.raw&&e.rh&&Math.abs(e.rh/e.h-1)>1e-9)s=s.replace(/\\H([\d.]+);/g,(_,x)=>`\\H${+(x*e.h/e.rh).toPrecision(8)};`);if(e.wf&&Math.abs(e.wf-1)>1e-6)s=`\\W${+e.wf.toFixed(6)};`+s;s=esc(s.replace(/\r?\n/g,'\\P').replace(/\t/g,'^I'));
+    while(s.length>250){let k=250;const j=s.lastIndexOf('\\',249);if(j>235)k=j;p(3,s.slice(0,k));s=s.slice(k)}p(1,s,7,sty(e.f),11,Math.cos(e.rot),21,Math.sin(e.rot),31,0);if(e.ew)p(42,e.ew,43,e.eh);p(73,e.ld&&e.ld[1]?2:1,44,e.ld?e.ld[0]:1);if(e.mi)p(210,0,220,0,230,-1)}
+   else{const L=e.mi?e.rot+Math.PI:e.rot,g=e.mi?2:0,c=Math.cos(e.rot),s=Math.sin(e.rot),fit=e.fit&&e.tw;hd('TEXT');const w=e.tw||0,sx=e.ha&&w?e.x-c*w*e.ha/2:e.x,sy=e.ha&&w?e.y-s*w*e.ha/2:e.y;p(100,'AcDbText',10,sx,20,sy,30,e.z||0,40,e.h,1,esc(e.s.replace(/Ø/g,'%%c').replace(/°/g,'%%d').replace(/±/g,'%%p')),50,deg(L),41,e.wf||1);if(e.ob)p(51,deg(e.ob));p(7,sty(e.f));if(g)p(71,g);
+    if(fit)p(72,e.fit,11,e.x+c*w,21,e.y+s*w,31,e.z||0);else if(e.ha||e.va)p(72,e.ha,11,e.x,21,e.y,31,e.z||0);p(100,'AcDbText');if(e.va&&!fit)p(73,e.va)}break;
   case'hatch':{const pt=e.solid||!e.pat||!e.pat.lines.length?null:e.pat;hd('HATCH');p(100,'AcDbHatch',10,0,20,0,30,0,210,0,220,0,230,1,2,pt?lay(pt.name):'SOLID',70,pt?0:1,71,0,91,e.loops.length);e.loops.forEach((l,i)=>{p(92,i?2:3,72,0,73,1,93,l.length);for(const q of l)p(10,q.x,20,q.y);p(97,0)});p(75,0,76,1);if(pt){p(52,deg(pt.ang),41,pt.scale||1,77,0,78,pt.lines.length);for(const l of pt.lines){p(53,deg(l.a),43,l.bx,44,l.by,45,l.ox,46,l.oy,79,l.d.length);for(const d of l.d)p(49,d)}}p(98,0);break}
-  case'grp':{const nm=lay(e.name||'GRUP').replace(/[^A-Za-z0-9_$-]/g,'_').slice(0,60)+'_'+id,br=H();brec.push(0,'BLOCK_RECORD',5,br,330,'9',100,'AcDbSymbolTableRecord',100,'AcDbBlockTableRecord',2,nm,340,'0');
-   blks.push(0,'BLOCK',5,H(),330,br,100,'AcDbEntity',8,'0',100,'AcDbBlockBegin',2,nm,70,0,10,'0.0',20,'0.0',30,'0.0',3,nm,1,'');for(const k of e.kids)one(k,br,blks);blks.push(0,'ENDBLK',5,H(),330,br,100,'AcDbEntity',8,'0',100,'AcDbBlockEnd');
-   hd('INSERT');p(100,'AcDbBlockReference',2,nm,10,0,20,0,30,0)}}}
+  case'grp':{if(!e.def){const n=block(e.name,e);hd('INSERT');p(100,'AcDbBlockReference',2,n,10,0,20,0,30,0);break}
+   const m=e.m,a=Math.hypot(m[0],m[1]),t=m[0]*m[3]-m[1]*m[2];if(!a||Math.abs(m[0]*m[2]+m[1]*m[3])>1e-7*a*Math.hypot(m[2],m[3])){one({...e,def:undefined,m:undefined,kids:kidsOf(e)},own,o);break}
+   const n=block(e.name,e.def);hd('INSERT');p(100,'AcDbBlockReference',2,n,10,m[4],20,m[5],30,0,41,a,42,t/a,43,1,50,deg(Math.atan2(m[1],m[0])))}}}
  const ents=[],lays=[];for(const e of doc.ents)one(e,MS,ents);
- for(const[n,l]of Object.entries(doc.layers)){if(n==='0'||/^defpoints$/i.test(n))continue;const c=l.rgb?near(l.rgb):l.col||7;lays.push(0,'LAYER',5,H(),330,'1',100,'AcDbSymbolTableRecord',100,'AcDbLayerTableRecord',2,lay(n),70,(l.lock?4:0)|(l.frz?1:0),62,l.off?-c:c,6,'Continuous',370,-3,390,'13')}
+ for(const[n,l]of Object.entries(doc.layers)){if(n==='0'||/^defpoints$/i.test(n))continue;const c=l.rgb?near(l.rgb):l.col||7;lays.push(0,'LAYER',5,H(),330,'1',100,'AcDbSymbolTableRecord',100,'AcDbLayerTableRecord',2,lay(n),70,(l.lock?4:0)|(l.frz?1:0),62,l.off?-c:c,6,l.ln?ltn(l.ln):'Continuous',370,-3,390,'13')}
  const S=a=>{const o=[];for(let i=0;i<a.length;i+=2)o.push(a[i]+'\n'+a[i+1]);return o.length?o.join('\n')+'\n':''};
  let t=tpl.trim()+'\n';const l0=doc.layers['0'];if(l0)t=t.replace(/(AcDbLayerTableRecord\n\s*2\n0\n\s*70\n0\n\s*62\n)7/,(_,a)=>a+(l0.off?-1:1)*(l0.rgb?near(l0.rgb):l0.col||7));
+ const into=(tb,a)=>{if(a.length)t=t.replace(new RegExp('(TABLE\\n\\s*2\\n'+tb+'\\n[\\s\\S]*?)(\\n[ \\t]*0\\nENDTAB)'),(_,x,y)=>x+'\n'+S(a).slice(0,-1)+y)};
+ into('LTYPE',[...new Set(LT.values())].flatMap(n=>{const d=[...LT].find(q=>q[1]===n)[0].d;return[0,'LTYPE',5,H(),330,'2',100,'AcDbSymbolTableRecord',100,'AcDbLinetypeTableRecord',2,n,70,0,3,'',72,65,73,d.length,40,N(d.reduce((a,b)=>a+Math.abs(b),0)),...d.flatMap(x=>[49,N(x),74,0])]}));
+ into('STYLE',[...ST.values()].flatMap(q=>[0,'STYLE',5,H(),330,'5',100,'AcDbSymbolTableRecord',100,'AcDbTextStyleTableRecord',2,q.n,70,0,40,'0.0',41,'1.0',50,'0.0',71,0,42,'2.5',3,q.file,4,'']));
+ if(doc.lts)t=t.replace(/(\$LTSCALE\n\s*40\n)[^\n]*/,(_,a)=>a+N(doc.lts));
  const put=(k,v)=>{t=t.replace(k+'\n',()=>v)};put('@@LAYER',S(lays));put('@@BLOCK_RECORD',S(brec));put('@@BLOCKS',S(blks));put('@@ENTITIES',S(ents));put('@@HANDSEED',H()+'\n');put('@@INSUNITS',(({mm:4,cm:5,m:6})[doc.unit]||0)+'\n');return t.replace(/\n/g,'\r\n')}
 
 /* ---- single-file zip, stored ---- */
@@ -319,5 +411,5 @@ function zip(name,data){const T=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)
  const hd=(sig,ex)=>{const a=new DataView(new ArrayBuffer(ex?46:30));let o=0;const w=(v,n)=>{n===4?a.setUint32(o,v,true):a.setUint16(o,v,true);o+=n};w(sig,4);if(ex)w(20,2);w(20,2);w(0x800,2);w(0,2);w(tm,2);w(dt,2);w(c,4);w(data.length,4);w(data.length,4);w(nm.length,2);w(0,2);return new Uint8Array(a.buffer)};
  const a=hd(0x04034b50),z=hd(0x02014b50,1),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,1,true);e.setUint16(10,1,true);e.setUint32(12,46+nm.length,true);e.setUint32(16,30+nm.length+data.length,true);return new Blob([a,nm,data,z,nm,e.buffer],{type:'application/zip'})}
 
-return{TAU,ACI,near,dist,geo,bb,grow,extents,areaV,areaOf,lenOf,lenV,flatV,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,curve,meet,tOn,trimAt,extendAt,enclose,PAT,mkPat,turnPat,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
+return{hook,textM,mparse,retext,kidsOf,kidsIn,laysOf,leaves,boxes,boxTo,minv,TAU,ACI,near,dist,geo,bb,grow,extents,areaV,areaOf,lenOf,lenV,flatV,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,curve,meet,tOn,trimAt,extendAt,enclose,PAT,mkPat,turnPat,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
 if(typeof module!=='undefined')module.exports=CAD;

@@ -2958,27 +2958,72 @@ let cb=document.createElement('canvas'),g=cb.getContext('2d');const ct=$('top'),
 const dirty=()=>{full=true;req()},req=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(full){full=false;slide()||paint()}overlay()})};
 /* a drawing too big to redraw on every step of a pan or zoom: move the finished picture along, redraw when the view rests */
 let movedAt=0,restT=0;function slide(){const p=cb.pv,left=140-(performance.now()-movedAt);if(!p||p.ms<45||left<=0||p.W!==W||p.H!==H)return false;const r=view.k/p.k;cb.style.transformOrigin='0 0';cb.style.transform=`translate(${W/2*(1-r)+(p.x-view.x)*view.k}px,${H/2*(1-r)-(p.y-view.y)*view.k}px) scale(${r})`;clearTimeout(restT);restT=setTimeout(dirty,left+10);return true}
-const colour=e=>{const l=D.layers[e.lay]||{col:7},c=e.rgb||(e.col===256||e.col==null?l.rgb||C.ACI[l.col]:C.ACI[e.col||7]);return c==='#ffffff'||c==='#000'||c==='#000000'?'#f0f3f5':c==='#0000ff'?'#4a6cff':c};
+const colour=e=>{const l=D.layers[e.cl||e.lay]||{col:7},c=e.rgb||(e.col===256||e.col==null?l.rgb||C.ACI[l.col]:C.ACI[e.col||7]);return c==='#ffffff'||c==='#000'||c==='#000000'?'#f0f3f5':c==='#0000ff'?'#4a6cff':c};
 const shown=l=>!(l&&(l.off||l.frz)),vc=new WeakMap();
 /* a block is hidden by its own layer only when that is frozen; otherwise each part follows its own layer */
-const vis=e=>{const l=D.layers[e.lay];if(!e.kids)return shown(l);if(l&&l.frz)return false;const c=vc.get(e);if(c&&c.L===D.layers)return c.v;const v=e.kids.some(k=>shown(D.layers[k.lay]));vc.set(e,{L:D.layers,v});return v},locked=e=>(D.layers[e.lay]||{}).lock;
-function trace(c,e){switch(e.t){
- case'line':case'pl':{const v=e.v,n=v.length;let[x,y]=S(v[0]);c.moveTo(x,y);for(let i=0;i<(e.closed?n:n-1);i++){const p=v[i],q=v[(i+1)%n];if(p.b&&dist(p,q)>1e-12){const a=C.bulgeArc(p,q,p.b),[X,Y]=S(a);c.arc(X,Y,a.r*view.k,-a.a0,-a.a0-a.th,a.th>0)}else{[x,y]=S(q);c.lineTo(x,y)}}if(e.closed)c.closePath();break}
- case'circle':{const[x,y]=S(e);c.moveTo(x+e.r*view.k,y);c.arc(x,y,e.r*view.k,0,C.TAU);break}
- case'arc':{const[x,y]=S(e);c.moveTo(x+e.r*view.k*Math.cos(e.a0),y-e.r*view.k*Math.sin(e.a0));c.arc(x,y,e.r*view.k,-e.a0,-e.a0-C.sweep(e),true);break}
- case'hatch':for(const l of e.loops){l.forEach((q,i)=>{const[x,y]=S(q);i?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()}break;
- case'point':{const[x,y]=S(e);c.moveTo(x-3,y);c.lineTo(x+3,y);c.moveTo(x,y-3);c.lineTo(x,y+3)}}}
-const wrapC=new WeakMap();
-function lines(e){let r=wrapC.get(e);if(r)return r;r=[];g.font='100px Inter,Arial,sans-serif';const mx=e.ww?e.ww/e.h*72:0;for(const l of e.s.split('\n')){if(!mx||g.measureText(l).width<=mx){r.push(l);continue}let a='';for(const w of l.split(' ')){if(a&&g.measureText(a+' '+w).width>mx){r.push(a);a=w}else a=a?a+' '+w:w}r.push(a)}wrapC.set(e,r);return r}
-function text(c,e){const h=e.h*view.k;if(h<2||h>4000)return;const L=lines(e),[x,y]=S(e);c.save();c.translate(x,y);c.rotate(-e.rot);if(e.wf&&e.wf!==1)c.scale(e.wf,1);c.font=h/.72+'px Inter,Arial,sans-serif';c.textAlign=['left','center','right'][e.ha];const T=h+(L.length-1)*h*1.6,y0=e.va===3?h:e.va===2?h-T/2:h-T;L.forEach((s,i)=>c.fillText(s,0,y0+i*h*1.6));c.restore()}
-function draw(c,e,col,ghost){if(e.kids){const q=bb(e);if(q[2]<Lx[0]||q[0]>Lx[2]||q[3]<Lx[1]||q[1]>Lx[3])return;for(const k of e.kids)if(ghost||vis(k))draw(c,k,col,ghost);return}
- const b=bb(e),k=view.k;if(b[2]<Lx[0]||b[0]>Lx[2]||b[3]<Lx[1]||b[1]>Lx[3])return;const cc=col||colour(e);
- if(e.t==='text'){c.fillStyle=cc;text(c,e);return}
- if((b[2]-b[0])*k<.7&&(b[3]-b[1])*k<.7&&e.t!=='point'){const[x,y]=S({x:b[0],y:b[1]});c.fillStyle=cc;c.fillRect(x,y,1,1);return}
- c.beginPath();trace(c,e);if(e.t==='hatch'){if(!col&&!e.solid&&e.pat&&e.pat.lines.length&&pattern(c,e,cc,b))return;c.fillStyle=cc;c.globalAlpha=e.solid?.45:.16;c.fill('evenodd');c.globalAlpha=1;if(!col)return}
- c.strokeStyle=cc;const w=e.w*k;if(w>1.5&&!ghost){const lw=c.lineWidth;c.lineWidth=w;c.stroke();c.lineWidth=lw}else c.stroke()}
+const vis=e=>{const l=D.layers[e.lay];if(e.t!=='grp')return shown(l);if(l&&l.frz)return false;const o=e.def||e,c=vc.get(o);if(c&&c.L===D.layers)return c.v;const v=o.kids.some(vis);vc.set(o,{L:D.layers,v});return v},locked=e=>(D.layers[e.lay]||{}).lock;
+/* inside a block X places its coordinates in the drawing and XK is its scale; Lx is then the visible box in block coordinates */
+let X=null,XK=1,XS=true;const at=p=>X?S({x:X[0]*p.x+X[2]*p.y+X[4],y:X[1]*p.x+X[3]*p.y+X[5]}):S(p);
+const route=(c,p,cl)=>{for(let i=0;i<p.length;i+=2){const[x,y]=at({x:p[i],y:p[i+1]});i?c.lineTo(x,y):c.moveTo(x,y)}if(cl)c.closePath()};
+function trace(c,e){const mi=X&&X[0]*X[3]-X[1]*X[2]<0,ro=X?Math.atan2(X[1],X[0]):0,k=view.k*XK,ang=a=>mi?a-ro:-a-ro;if(!XS&&(e.r||e.t==='pl'&&e.v.some(q=>q.b))){for(const q of geo(e))route(c,q.p,q.c);return}switch(e.t){
+ case'line':case'pl':{const v=e.v,n=v.length;let[x,y]=at(v[0]);c.moveTo(x,y);for(let i=0;i<(e.closed?n:n-1);i++){const p=v[i],q=v[(i+1)%n];if(p.b&&dist(p,q)>1e-12){const a=C.bulgeArc(p,q,p.b),[X,Y]=at(a);c.arc(X,Y,a.r*k,ang(a.a0),ang(a.a0+a.th),a.th>0!==!!mi)}else{[x,y]=at(q);c.lineTo(x,y)}}if(e.closed)c.closePath();break}
+ case'circle':{const[x,y]=at(e);c.moveTo(x+e.r*k,y);c.arc(x,y,e.r*k,0,C.TAU);break}
+ case'arc':{const[x,y]=at(e),a=ang(e.a0);c.moveTo(x+e.r*k*Math.cos(a),y+e.r*k*Math.sin(a));c.arc(x,y,e.r*k,a,ang(e.a0+C.sweep(e)),!mi);break}
+ case'hatch':for(const l of e.loops){l.forEach((q,i)=>{const[x,y]=at(q);i?c.lineTo(x,y):c.moveTo(x,y)});c.closePath()}break;
+ case'point':{const[x,y]=at(e);c.moveTo(x-3,y);c.lineTo(x+3,y);c.moveTo(x,y-3);c.lineTo(x,y+3)}}}
+/* ---- text: laid out once in drawing units, then painted at any zoom ----
+   The size of letters comes from the real capital height of the font; where AutoCAD stored the width of the text, the widths are matched to it,
+   so a font missing on this device does not run into its neighbours. */
+let wrapC=new WeakMap(),capC=new Map();const mc=document.createElement('canvas').getContext('2d');
+const face=f=>f?`${f.i?'italic ':''}${f.b?'bold ':''}100px "${f.n.replace(/["\\]/g,'')}",${/narrow/i.test(f.n)?'"Liberation Sans Narrow",':''}${/^(segoe|calibri)/i.test(f.n)?'Inter,':''}${/^(times|cambria|georgia)/i.test(f.n)?'"Liberation Serif",serif':/^(cour|consol)/i.test(f.n)?'"Liberation Mono",monospace':'Arial,"Liberation Sans",sans-serif'}`:'100px Inter,Arial,sans-serif';
+const capOf=f=>{let v=capC.get(f);if(!v){mc.font=f;v=mc.measureText('H').actualBoundingBoxAscent||72;capC.set(f,v)}return v};
+function typeset(e){let r=wrapC.get(e);if(r)return r;const wf=e.wf||1,h=e.h,G=e.ld?e.ld[0]:1,exact=e.ld&&e.ld[1],P=e.raw?C.mparse(e.raw,e.rh||e.h):e.s.split('\n').map(s=>({al:null,il:0,ir:0,i1:0,runs:[{s,h:1,w:1,tr:1}]}));
+ /* pieces: words and gaps with their width in drawing units */
+ const Q=P.map(p=>{const o=[];for(const q of p.runs){const f=face(q.f||e.f),z=h*q.h/capOf(f),sx=z*q.w*wf;mc.font=f;const W=s=>mc.measureText(s).width*sx+(q.tr>1||q.tr<1?(q.tr-1)*s.length*z*50:0);if(q.st){const[a,b,k]=q.st;if(k==='#')o.push({q,f,z,sx,s:a+'/'+b,w:W(a+'/'+b)});else o.push({q,f,z:z*.7,sx:sx*.7,st:q.st,w:Math.max(W(a),W(b))*.7,wa:W(a)*.7,wb:W(b)*.7});continue}
+   for(const s of q.s.match(/[ \t]+|[^ \t]+/g)||[]){const t=s.replace(/\t/g,'    ');o.push({q,f,z,sx,s:t,w:W(t),gap:/^[ \t]/.test(s)})}}return{p,o}});
+ const flow=F=>{const L=[];for(const{p,o}of Q){let l={p,o:[],w:0,ink:0,h:0,x:(p.il+p.i1)*h},mx=e.ww?e.ww-p.ir*h:0;const end=()=>{L.push(l);l={p,o:[],w:0,ink:0,h:0,x:p.il*h}};
+   for(let i=0;i<o.length;i++){const k=o[i],w=k.w*F;if(!k.gap&&mx>0&&l.ink){let u=w;for(let j=i+1;j<o.length&&!o[j].gap;j++)u+=o[j].w*F;const glued=i&&!o[i-1].gap;if(!glued&&l.x+l.w+u>mx*1.002)end()}if(k.gap&&!l.o.length&&L.length&&L[L.length-1].p===p)continue;l.o.push([k,l.w]);l.w+=w;if(!k.gap)l.ink=l.w;l.h=Math.max(l.h,k.q.h*h)}
+   if(!l.h)l.h=(p.runs[0]?p.runs[0].h:1)*h;end()}return L};
+ let F=1,L=flow(1);const wide=L=>Math.max(...L.map(l=>l.x+l.ink)),ok=f=>f>.55&&f<1.8;
+ if(e.ew){if(L.length>1||e.ww){const n=Math.max(1,Math.round((e.eh/h-1)/(5/3*G))+1);if(n!==L.length&&P.every(p=>p.runs.every(q=>q.h===1)))for(const f of[.96,.92,.88,.84,.8,.75,.7,1.05,1.1,1.2]){const T=flow(f);if(T.length===n){F=f;L=T;break}}}const f=e.ew/(wide(L)||1)*F;if(ok(f)){const n=L.length,T=flow(f);F=f;if(T.length===n)L=T;else for(const l of L){l.w*=f;l.ink*=f;for(const k of l.o)k[1]*=f}}}
+ else if(e.tw){const f=e.tw/(wide(L)||1);if(ok(f)||e.fit){F=f;L=flow(f)}}
+ const box=e.ww||wide(L),x0=-box*e.ha/2,out=[];let y=0,top=0;const grow=e.fit===3?F:1;
+ L.forEach((l,i)=>{if(i)y-=exact?h*G*5/3:l.h*G*5/3;else top=l.h;const al=l.p.al==null?e.ha:l.p.al===3?0:l.p.al,x=x0+(al===1?l.x+(box-l.p.ir*h-l.x-l.ink)/2:al===2?box-l.p.ir*h-l.ink:l.x);
+  for(const[k,u]of l.o){const q=k.q,z=k.z*grow,sx=k.sx*F,base={f:k.f,col:q.col,rgb:q.rgb,ob:q.ob==null?e.ob||0:q.ob,ls:q.tr!==1?(q.tr-1)*50:0},H=h*q.h,X=x+u;
+   if(k.st){const[a,b,t]=k.st,w=k.w*F,lo=t==='^'?-H*.12:-H*.35;out.push({...base,s:a,x:X+(t==='^'?0:(w-k.wa*F)/2),y:y+H*.62,z,sx,h:H*.7},{...base,s:b,x:X+(t==='^'?0:(w-k.wb*F)/2),y:y+lo,z,sx,h:H*.7});if(t==='/')out.push({...base,bar:1,x:X,y:y+H*.48,w,t:H*.05});continue}
+   if(!k.gap)out.push({...base,s:k.s,x:X,y,z,sx,h:H});for(const[n,d]of[['u',-.18],['o',1.2],['k',.45]])if(q[n])out.push({...base,bar:1,x:X,y:y+H*d,w:k.w*F,t:H*.06})}});
+ /* vertical place: y is now the last baseline below the first one */
+ const T=top-y,dy=e.va===3?-top:e.va===2?T/2-top:e.va===1&&!e.mt?h*.3-y:-y,ink=L.map(l=>l.ink),w=Math.max(...ink,h*.1),a=L.map(l=>l.p.al==null?e.ha:l.p.al===3?0:l.p.al);
+ for(const q of out)q.y+=dy;let bx=[1/0,-1/0];L.forEach((l,i)=>{const x=x0+(a[i]===1?l.x+(box-l.p.ir*h-l.x-l.ink)/2:a[i]===2?box-l.p.ir*h-l.ink:l.x);bx[0]=Math.min(bx[0],x);bx[1]=Math.max(bx[1],x+l.ink)});if(!(bx[1]>bx[0]))bx=[x0,x0+w];
+ r={o:out,F,n:L.length,box:[bx[0],y+dy,bx[1],top+dy]};wrapC.set(e,r);return r}
+C.hook.box=e=>typeset(e).box;if(document.fonts)document.fonts.ready.then(()=>{wrapC=new WeakMap();capC=new Map();dirty()});
+const hue=q=>{const c=q.rgb||(q.col?C.ACI[q.col]:null);return c==='#000'||c==='#000000'||c==='#ffffff'?'#f0f3f5':c==='#0000ff'?'#4a6cff':c};
+function text(c,e,col){const a=X?C.M.mul(X,C.textM(e)):C.textM(e),k=view.k,up=Math.hypot(a[2],a[3])*k,h=e.h*up,cc=c.fillStyle;if(h<.6||h>2e4)return;const[x,y]=S({x:a[4],y:a[5]});
+ if(h<2.2){const b=typeset(e).box,Z=(u,v)=>[x+(a[0]*u+a[2]*v)*k,y-(a[1]*u+a[3]*v)*k];c.globalAlpha=.7;c.beginPath();c.moveTo(...Z(b[0],b[1]));c.lineTo(...Z(b[2],b[1]));c.lineTo(...Z(b[2],b[3]));c.lineTo(...Z(b[0],b[3]));c.fill();c.globalAlpha=1;return}
+ const L=typeset(e);c.textAlign='left';let nf='';for(const q of L.o){if(q.h<=0)continue;c.save();c.fillStyle=!col&&hue(q)||cc;c.transform(a[0]*k,-a[1]*k,a[2]*k,-a[3]*k,x,y);c.translate(q.x,q.y);if(q.bar){c.fillRect(0,0,q.w,q.t)}else{if(q.ob)c.transform(1,0,Math.tan(q.ob),1,0,0);c.scale(q.sx,-q.z);c.font=q.f;if(q.ls&&'letterSpacing'in c)c.letterSpacing=q.ls+'px';c.fillText(q.s,0,0)}c.restore()}}
+/* ---- dashed lines: null when solid, or too fine to see at this zoom ---- */
+const dashC=new WeakMap();
+function dashOf(e){const l=e.ln||(D.layers[e.lay]||{}).ln;if(!l||!l.d.length)return null;let q=dashC.get(l);if(!q){const d=[];for(const x of l.d){const on=x>=0;if(!d.length&&!on)d.push(0);(d.length%2===0)===on?d.push(Math.abs(x)):d[d.length-1]+=Math.abs(x)}if(d.length%2)d.push(0);dashC.set(l,q={d,per:d.reduce((a,b)=>a+b,0)})}
+ const k=view.k*XK*(e.ls||1)*(D.lts||1);if(q.per*k<4)return null;return q.d.map((x,i)=>i%2?x*k:Math.max(x*k,1))}
+/* ---- while a whole view is painted: strokes of one colour are collected, dots that fall on the same pixel are painted once ---- */
+let ink=null;const inkOut=()=>{if(ink&&ink.n){ink.c.strokeStyle=ink.col;ink.c.stroke();ink.n=0}if(ink)ink.col=null};
+function dot(c,x,y,cc){if(ink){const i=x|0,j=y|0;if(i<0||j<0||i>=ink.W||j>=ink.H)return;let v=ink.ids.get(cc);if(!v)ink.ids.set(cc,v=ink.ids.size+1);const p=j*ink.W+i;if(ink.m[p]===v)return;ink.m[p]=v;c.fillStyle=cc;c.fillRect(i,j,1,1)}else{c.fillStyle=cc;c.fillRect(x,y,1,1)}}
+/* the shared parts of a block, read in block coordinates */
+function insert(c,e,col,ghost){const X0=X,K0=XK,S0=XS,L0=Lx,v=C.minv(e.m);if(!v)return;Lx=C.boxTo(Lx,v);X=X?C.M.mul(X,e.m):e.m;const a=Math.hypot(X[0],X[1]),b=Math.hypot(X[2],X[3]);XK=Math.sqrt(Math.abs(X[0]*X[3]-X[1]*X[2]));XS=Math.abs(a-b)<1e-6*(a+b)&&Math.abs(X[0]*X[2]+X[1]*X[3])<1e-6*a*b;
+ const kids=e.def.kids,B=C.boxes(e.def).a,px=.7/(view.k*Math.max(a,b));for(let i=0,j=0;i<kids.length;i++,j+=4){if(B[j+2]<Lx[0]||B[j]>Lx[2]||B[j+3]<Lx[1]||B[j+1]>Lx[3])continue;const k=kids[i];if(!ghost&&!vis(k))continue;if(B[j+2]-B[j]<px&&B[j+3]-B[j+1]<px&&k.t!=='point'){if(k.t==='hatch'&&B[j+2]-B[j]<px/7&&B[j+3]-B[j+1]<px/7)continue;const[x,y]=at({x:B[j],y:B[j+1]});dot(c,x,y,col||colour(k));continue}draw(c,k,col,ghost)}
+ X=X0;XK=K0;XS=S0;Lx=L0}
+function draw(c,e,col,ghost){const b=bb(e);if(b[2]<Lx[0]||b[0]>Lx[2]||b[3]<Lx[1]||b[1]>Lx[3])return;if(e.t==='grp'){if(e.def)insert(c,e,col,ghost);else for(const k of e.kids)if(ghost||vis(k))draw(c,k,col,ghost);return}
+ const k=view.k*XK,cc=col||colour(e);
+ if(e.t==='text'){inkOut();c.fillStyle=cc;text(c,e,col);return}
+ if((b[2]-b[0])*k<.7&&(b[3]-b[1])*k<.7&&e.t!=='point'){if(e.t==='hatch'&&!ghost&&Math.max(b[2]-b[0],b[3]-b[1])*k<.1)return;const[x,y]=at({x:b[0],y:b[1]});dot(c,x,y,cc);return}
+ const w=ghost?0:e.w*k,ds=ghost||e.t==='hatch'||e.t==='point'?null:dashOf(e);
+ if(ink&&!(w>1.5)&&!ds&&e.t!=='hatch'){if(ink.col!==cc||ink.n>3000){inkOut();ink.col=cc;c.beginPath()}trace(c,e);ink.n+=e.v?e.v.length:8;return}
+ inkOut();c.beginPath();trace(c,e);if(e.t==='hatch'){if(!col&&!e.solid&&e.pat&&e.pat.lines.length&&pattern(c,e,cc,b))return;c.fillStyle=cc;c.globalAlpha=e.solid?.45:.16;c.fill('evenodd');c.globalAlpha=1;if(!col)return}
+ c.strokeStyle=cc;if(ds)c.setLineDash(ds);if(w>1.5){const lw=c.lineWidth;c.lineWidth=w;c.stroke();c.lineWidth=lw}else c.stroke();if(ds)c.setLineDash([])}
 /* hatch lines inside the boundary; false when they would be too dense to see, then the area is tinted instead */
-function pattern(c,e,cc,b){const k=view.k,x0=Math.max(b[0],Lx[0]),y0=Math.max(b[1],Lx[1]),x1=Math.min(b[2],Lx[2]),y1=Math.min(b[3],Lx[3]),F=[];if(x1<=x0||y1<=y0)return true;let tot=0;
+const patC=new WeakMap();
+function pattern(c,e,cc,b){if(X){let q=patC.get(e);if(!q||q.X!==X.join()){q={X:X.join(),e:xf(e,X)};patC.set(e,q)}const X0=X,K0=XK,L0=Lx;Lx=C.boxTo(Lx,X);X=null;XK=1;try{return pattern(c,q.e,cc,bb(q.e))}finally{X=X0;XK=K0;Lx=L0}}
+ const k=view.k,x0=Math.max(b[0],Lx[0]),y0=Math.max(b[1],Lx[1]),x1=Math.min(b[2],Lx[2]),y1=Math.min(b[3],Lx[3]),F=[];if(x1<=x0||y1<=y0)return true;let tot=0;
  for(const l of e.pat.lines){const X=Math.cos(l.a),Y=Math.sin(l.a),h=X*l.oy-Y*l.ox,g=X*l.ox+Y*l.oy;if(Math.abs(h)*k<3)return false;let a=1/0,z=-1/0,u=1/0,w=-1/0;for(const[x,y]of[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]){const p=X*(x-l.bx)+Y*(y-l.by),q=X*(y-l.by)-Y*(x-l.bx);a=Math.min(a,p);z=Math.max(z,p);u=Math.min(u,q/h);w=Math.max(w,q/h)}
   const D=l.d.length&&l.d.some(q=>q<0),per=l.d.reduce((s,q)=>s+Math.abs(q),0);if(D&&per*k<3)return false;tot+=(w-u)*(D?4:1);F.push([l,X,Y,h,g,a,z,Math.ceil(u),Math.floor(w),D,per])}if(tot>3000)return false;
  c.save();c.clip('evenodd');c.strokeStyle=cc;c.lineWidth=1;
@@ -2987,9 +3032,10 @@ function pattern(c,e,cc,b){const k=view.k,x0=Math.max(b[0],Lx[0]),y0=Math.max(b[
  c.lineDashOffset=0;c.restore();return true}
 function limits(){const a=U(0,H),b=U(W,0);Lx=[a.x,a.y,b.x,b.y]}
 const prep=c=>{const d=devicePixelRatio||1;c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,W,H)};
-function paint(){const t0=performance.now();clearTimeout(restT);limits();prep(g);g.lineWidth=1.15;
+let dots=null;function paint(){const t0=performance.now();clearTimeout(restT);limits();prep(g);g.lineWidth=1.15;
  const st=10**Math.ceil(Math.log10(26/view.k)),x0=Math.ceil(Lx[0]/st),x1=Lx[2]/st,y0=Math.ceil(Lx[1]/st),y1=Lx[3]/st;for(let i=x0;i<=x1;i++){const x=S({x:i*st,y:0})[0];g.fillStyle=i%10?'#23272b':'#2f353a';g.fillRect(x,0,1,H)}for(let i=y0;i<=y1;i++){const y=S({x:0,y:i*st})[1];g.fillStyle=i%10?'#23272b':'#2f353a';g.fillRect(0,y,W,1)}
- for(const e of D.ents)if(vis(e))draw(g,e);cb.style.transform='';cb.pv={x:view.x,y:view.y,k:view.k,W,H,ms:performance.now()-t0}}
+ if(!dots||dots.length!==Math.ceil(W)*Math.ceil(H))dots=new Uint16Array(Math.ceil(W)*Math.ceil(H));else dots.fill(0);ink={c:g,col:null,n:0,ids:new Map(),m:dots,W:Math.ceil(W),H:Math.ceil(H)};
+ try{for(const e of D.ents)if(vis(e))draw(g,e);inkOut()}finally{ink=null}cb.style.transform='';cb.pv={x:view.x,y:view.y,k:view.k,W,H,ms:performance.now()-t0}}
 const HL='#5cb3ff';
 /* round magnifier: the same drawing, 6x, around the locked point */
 function lens(){const m=mouse,V=view,L0=Lx,R=touch?Math.min(66,H*.2):W<520?52:78,[px,py]=S(m),left=px>W-R*2-60&&py<R*2+60,cx=left?R+12:W-R-12,cy=R+12;
@@ -3022,7 +3068,7 @@ if(r&&r.k!=='sel'&&refs.length){o.lineWidth=1.5;o.strokeStyle='#7dff9b';for(cons
  if(r&&r.hov&&over){const q=r.hov(raw);if(q){o.beginPath();for(const e of q.p)trace(o,e);o.strokeStyle='#ff5a4c';o.lineWidth=2;o.stroke();tags(q.lb)}}
  if(cyc&&cyc.h){o.lineWidth=3.5;draw(o,cyc.h,'#ffd23f',true)}
  if(box){const[a,b,c,d]=box;o.fillStyle=c<a?'#3fbf7f26':'#5cb3ff26';o.strokeStyle=c<a?'#3fbf7f':HL;if(c<a)o.setLineDash([5,4]);o.fillRect(a,b,c-a,d-b);o.strokeRect(a,b,c-a,d-b);o.setLineDash([])}
- if(over&&snap&&snap.e&&!snap.e.kids){o.lineWidth=2;draw(o,snap.e,'#ffd23f99',true)}
+ if(over&&snap&&snap.e&&snap.e.t!=='grp'){o.lineWidth=2;draw(o,snap.e,'#ffd23f99',true)}
  if(over&&r&&r.k!=='sel'&&osnap&&on.has('Büyüteç'))lens();
  if(over&&!hand){let[x,y]=S(snap?m:raw);if(!snap&&r&&(guide||r.from&&ortho&&r.k!=='sel')){const[a,b]=S(m);o.fillStyle='#ffd23f';o.beginPath();o.arc(a,b,3.5,0,7);o.fill()}o.strokeStyle='#e4e9ec';o.lineWidth=1;o.beginPath();o.moveTo(x-24,y);o.lineTo(x+24,y);o.moveTo(x,y-24);o.lineTo(x,y+24);o.stroke();if(!r||r.k==='sel')o.strokeRect(x-4,y-4,8,8);
   if(snap){o.strokeStyle='#ffd23f';o.lineWidth=2;o.beginPath();if(snap.t==='Orta'){o.moveTo(x,y-7);o.lineTo(x+7,y+6);o.lineTo(x-7,y+6);o.closePath()}else if(snap.t==='Merkez')o.arc(x,y,7,0,7);else if(snap.t==='Kesişim'){o.moveTo(x-6,y-6);o.lineTo(x+6,y+6);o.moveTo(x+6,y-6);o.lineTo(x-6,y+6)}else if(snap.t==='Çeyrek'){o.moveTo(x,y-8);o.lineTo(x+8,y);o.lineTo(x,y+8);o.lineTo(x-8,y);o.closePath()}else if(snap.t==='Dik'){o.moveTo(x-7,y-7);o.lineTo(x-7,y+7);o.lineTo(x+7,y+7);o.moveTo(x-7,y);o.lineTo(x,y);o.lineTo(x,y+7)}else if(snap.t==='En yakın'){o.moveTo(x-6,y-7);o.lineTo(x+6,y-7);o.lineTo(x-6,y+7);o.lineTo(x+6,y+7);o.closePath()}else o.rect(x-7,y-7,14,14);o.stroke();o.font='13px Inter,sans-serif';o.textAlign='left';const q=snap.t+(cands.length>1?'  '+(tab%cands.length+1)+'/'+cands.length+' · Tab':''),w=o.measureText(q).width,X=Math.min(x+11,W-w-8);o.fillStyle='#000c';o.fillRect(X-4,y-25,w+8,19);o.fillStyle='#ffd23f';o.fillText(q,X,y-11)}}}
@@ -3036,7 +3082,7 @@ const ro=new ResizeObserver(l=>{for(const e of l){const d=docs.find(q=>q.bd===e.
 /* ---- picking and snapping ---- */
 function segD(p,x,y,cl){let m=INF;const n=p.length;if(n===2)return Math.hypot(p[0]-x,p[1]-y);for(let i=0;i<(cl?n:n-2);i+=2){const j=(i+2)%n,dx=p[j]-p[i],dy=p[j+1]-p[i+1],l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((x-p[i])*dx+(y-p[i+1])*dy)/l)):0;m=Math.min(m,Math.hypot(p[i]+t*dx-x,p[i+1]+t*dy-y))}return m}
 const nearB=(b,p,t)=>p.x>=b[0]-t&&p.x<=b[2]+t&&p.y>=b[1]-t&&p.y<=b[3]+t;
-function dTo(e,p,t){if(!vis(e)||!nearB(bb(e),p,t))return INF;if(e.kids)return e.kids.reduce((m,k)=>Math.min(m,dTo(k,p,t)),INF);if(e.t==='text')return C.inside(geo(e)[0].p,p.x,p.y)?t*.9:INF;return Math.min(...geo(e).map(q=>segD(q.p,p.x,p.y,q.c)))}
+function dTo(e,p,t){if(!vis(e)||!nearB(bb(e),p,t))return INF;if(e.t==='grp')return C.kidsIn(e,[p.x-t,p.y-t,p.x+t,p.y+t]).reduce((m,k)=>Math.min(m,dTo(k,p,t)),INF);if(e.t==='text')return C.inside(geo(e)[0].p,p.x,p.y)?t*.9:INF;return Math.min(...geo(e).map(q=>segD(q.p,p.x,p.y,q.c)))}
 function pick(p){const t=8*slop/view.k;let b=null,m=t;for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i],d=dTo(e,p,t);if(d<m){m=d;b=e}}
  if(!b)for(let i=D.ents.length-1;i>=0;i--){const e=D.ents[i];if(e.t==='hatch'&&vis(e)&&nearB(bb(e),p,0)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2)return e}return b}
 /* everything lying on the same spot, nearest and topmost first */
@@ -3050,19 +3096,19 @@ function cycPick(i,all){const c=cyc;if(!c)return;c.i=i;sel=new Set([...c.base,..
 function cycShow(L,base,x,y){cyc={L:L=L.slice(0,30),base,i:0,h:null};const box=$('cyc'),mk1=(e,j)=>{const b=document.createElement('button');b.type='button';b.role='option';if(e){const i=document.createElement('i'),s=document.createElement('span'),v=document.createElement('output'),a=areaC(e),l=C.lenOf(e);i.style.background=colour(e);s.textContent=(e.nm||TN[e.t])+(e.t==='grp'?' '+e.name:e.t==='text'?' “'+e.s.slice(0,20)+'”':'')+' · '+e.lay;s.title=s.textContent;v.textContent=a?fA(a):l?fM(l):'';b.append(i,s,v);b.onpointerenter=()=>{if(cyc){cyc.h=e;req()}};b.onpointerleave=()=>{if(cyc){cyc.h=null;req()}};b.onclick=()=>{cycPick(j);cycShut()}}else{b.append(document.createElement('i'),'Hepsini seç');b.firstChild.style.visibility='hidden';b.onclick=()=>{cycPick(-1,1);cycShut()}}return b};
  const p=document.createElement('p');p.textContent='Burada '+L.length+' nesne var, hangisi?';box.replaceChildren(p,...L.map(mk1),mk1(null));box.hidden=false;cycPick(0);
  const st=$('stage').getBoundingClientRect(),c=ct.getBoundingClientRect(),k=$('cmd').getBoundingClientRect(),H1=Math.min(st.bottom,k.height&&k.top>st.top?k.top:st.bottom)-st.top,X=c.left-st.left+x,Y=c.top-st.top+y,w=box.offsetWidth,q=box.offsetHeight,g=touch?34:16;let u=X+g,z=Y+g;if(u+w>st.width-6)u=X-g-w;if(u<6)u=Math.max(6,Math.min(X-w/2,st.width-w-6));if(z+q>H1-6)z=Y-g-q<40?H1-q-6:Y-g-q;box.style.left=u+'px';box.style.top=Math.max(40,z)+'px';box.scrollTop=0}
-function region(p){let b=null,m=1/0;const f=e=>{if(!vis(e)||!nearB(bb(e),p,0))return;if(e.kids){e.kids.forEach(f);return}if(C.isRegion(e)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2){const a=C.areaOf(e);if(a<m){m=a;b=e}}};D.ents.forEach(f);return b}
+function region(p){let b=null,m=1/0;const f=e=>{if(!vis(e)||!nearB(bb(e),p,0))return;if(e.t==='grp'){C.kidsIn(e,[p.x,p.y,p.x,p.y]).forEach(f);return}if(C.isRegion(e)&&geo(e).filter(q=>C.inside(q.p,p.x,p.y)).length%2){const a=C.areaOf(e);if(a<m){m=a;b=e}}};D.ents.forEach(f);return b}
 const SN=[['Köşe','M5 5h14v14H5z','Çizgi ve polyline uçları'],['Orta','M12 5l8 14H4z','Kenarın ortası'],['Kesişim','M5 5l14 14M19 5 5 19','İki çizginin kesiştiği yer'],['Merkez','M12 4a8 8 0 1 0 .01 0z','Daire ve yay merkezi'],['Çeyrek','M12 3l9 9-9 9-9-9z','Dairenin 0/90/180/270° noktaları'],['Dik','M5 4v15h15M5 12h7v7','Önceki noktadan çizgiye dik'],['En yakın','M5 5h14L5 19h14z','Çizginin üstünde herhangi bir yer'],['Büyüteç','M10 4a6 6 0 1 0 .01 0zM14.500 14.500 20 20','Nokta seçerken köşede büyütülmüş görüntü']];
 let on=new Set(['Köşe','Orta','Kesişim','Merkez','Büyüteç']);try{const v=JSON.parse(localStorage.getItem('yakala2'));if(Array.isArray(v))on=new Set(v)}catch{}
 /* Everything in reach is scored in pixels: corners of free-standing objects beat ends inside blocks (stone joints),
    which win only when pointed at closely; while picking a base point the selected objects come first. Tab steps through the list. */
 let cands=[],tab=0,tabAt=null;const TW={Köşe:1,Kesişim:1.3,Merkez:1.5,Orta:1.6,Çeyrek:1.6,Dik:1.6,'En yakın':1};
 function snapTo(p,extra,from,skip,own){const t=14*slop/view.k,k=view.k;let host=null,grp=false,mine=false;const L=[],segs=[],T=(q,n)=>{if(!on.has(n))return;const d=dist(q,p);if(d<t)L.push({x:q.x,y:q.y,t:n,e:host,s:(d*k*TW[n]+(grp?9:0))*(mine?.35:1)})};
- const f=e=>{if(!vis(e)||e.t==='text'||e.t==='hatch'||skip&&e.id===skip)return;if(!nearB(bb(e),p,t))return;if(e.kids){e.kids.forEach(f);return}
+ const f=e=>{if(!vis(e)||e.t==='text'||e.t==='hatch'||skip&&e.id===skip)return;if(!nearB(bb(e),p,t))return;if(e.t==='grp'){C.kidsIn(e,[p.x-t,p.y-t,p.x+t,p.y+t]).forEach(f);return}
   if(e.v){const n=e.v.length;for(let i=0;i<n;i++){const a=e.v[i],b=e.v[(i+1)%n];T(a,'Köşe');if(i===n-1&&!e.closed)break;if(n>3000)continue;if(a.b){if(dist(a,b)<1e-12)continue;const c=C.bulgeArc(a,b,a.b),w=c.a0+c.th/2;T({x:c.x+c.r*Math.cos(w),y:c.y+c.r*Math.sin(w)},'Orta');T(c,'Merkez')}else T({x:(a.x+b.x)/2,y:(a.y+b.y)/2},'Orta')}}
   if(e.r){T(e,'Merkez');if(e.t==='arc')for(const a of[e.a0,e.a1])T({x:e.x+e.r*Math.cos(a),y:e.y+e.r*Math.sin(a)},'Köşe');else for(let i=0;i<4;i++)T({x:e.x+e.r*[1,0,-1,0][i],y:e.y+e.r*[0,1,0,-1][i]},'Çeyrek')}
   if(e.t==='point')T(e,'Köşe');
   if(segs.length<60)for(const q of geo(e)){const a=q.p,n=a.length;for(let i=0;i<(q.c?n:n-2)&&segs.length<60;i+=2){const j=(i+2)%n;if(Math.min(a[i],a[j])<=p.x+t&&Math.max(a[i],a[j])>=p.x-t&&Math.min(a[i+1],a[j+1])<=p.y+t&&Math.max(a[i+1],a[j+1])>=p.y-t&&segD([a[i],a[i+1],a[j],a[j+1]],p.x,p.y)<t)segs.push([a[i],a[i+1],a[j],a[j+1]])}}};
- const go=e=>{host=e;grp=!!e.kids;mine=!!own&&sel.has(e.id);f(e)};for(const e of D.ents)if(!e.kids)go(e);const ns=segs.length;for(const e of D.ents)if(e.kids)go(e);host=null;grp=mine=false;(extra||[]).forEach(q=>T(q,'Köşe'));
+ const go=e=>{host=e;grp=e.t==='grp';mine=!!own&&sel.has(e.id);f(e)};for(const e of D.ents)if(e.t!=='grp')go(e);const ns=segs.length;for(const e of D.ents)if(e.t==='grp')go(e);host=null;grp=mine=false;(extra||[]).forEach(q=>T(q,'Köşe'));
  if(on.has('Kesişim'))for(let i=0;i<segs.length;i++)for(let j=0;j<i;j++){grp=i>=ns;const[a,b,c,d]=segs[i],[x,y,z,w]=segs[j],q=(c-a)*(w-y)-(d-b)*(z-x);if(Math.abs(q)<1e-14)continue;const s=((x-a)*(w-y)-(y-b)*(z-x))/q,r=((x-a)*(d-b)-(y-b)*(c-a))/q;if(s>=-1e-9&&s<=1+1e-9&&r>=-1e-9&&r<=1+1e-9)T({x:a+s*(c-a),y:b+s*(d-b)},'Kesişim')}
  const foot=([a,b,c,d],q)=>{const l=(c-a)**2+(d-b)**2,k=l?((q.x-a)*(c-a)+(q.y-b)*(d-b))/l:0;return k<-1e-9||k>1+1e-9?null:{x:a+k*(c-a),y:b+k*(d-b)}};
  grp=false;if(from&&on.has('Dik'))for(const g of segs){const q=foot(g,from);if(q&&dist(q,from)>1e-9)T(q,'Dik')}
@@ -3080,7 +3126,7 @@ function follow(r){if(!otrack||!refs.length)return;const t=11/view.k,best=(f,v)=
 function track(x,y){raw=U(x,y);mouse=raw;guide=null;snap=null;cands=[];const r=cmd&&cmd.r;if(r&&r.k!=='sel'){const N=q=>snapTo(q,r.pts,r.from,r.skip,r.own);if(tabAt&&Math.hypot(tabAt[0]-x,tabAt[1]-y)>5){tab=0;tabAt=null}cands=osnap?N(raw):[];if(!cands.length){if(ortho&&r.from){const a=Math.abs(raw.x-r.from.x)>Math.abs(raw.y-r.from.y);mouse=a?{x:raw.x,y:r.from.y}:{x:r.from.x,y:raw.y};if(osnap)cands=N(mouse)}}if(cands.length){snap=cands[tab%cands.length];mouse={x:snap.x,y:snap.y}}else follow(r)}acquire()}
 function boxSel(b){const p=U(Math.min(b[0],b[2]),Math.max(b[1],b[3])),q=U(Math.max(b[0],b[2]),Math.min(b[1],b[3])),R=[p.x,p.y,q.x,q.y],cross=b[2]<b[0],rp=[p.x,p.y,q.x,p.y,q.x,q.y,p.x,q.y];
  const hitS=(a,b,c,d)=>{let t0=0,t1=1;for(const[P,Q]of[[a-c,a-R[0]],[c-a,R[2]-a],[b-d,b-R[1]],[d-b,R[3]-b]]){if(!P){if(Q<0)return false}else{const r=Q/P;if(P<0){if(r>t1)return false;if(r>t0)t0=r}else{if(r<t0)return false;if(r<t1)t1=r}}}return true};
- const test=e=>{const c=bb(e);if(c[0]>=R[0]&&c[1]>=R[1]&&c[2]<=R[2]&&c[3]<=R[3])return true;if(!cross||c[2]<R[0]||c[0]>R[2]||c[3]<R[1]||c[1]>R[3])return false;if(e.kids)return e.kids.some(test);return geo(e).some(({p,c})=>{for(let i=0;i<(c?p.length:p.length-2);i+=2){const j=(i+2)%p.length;if(hitS(p[i],p[i+1],p[j],p[j+1]))return true}return false})};
+ const test=e=>{const c=bb(e);if(c[0]>=R[0]&&c[1]>=R[1]&&c[2]<=R[2]&&c[3]<=R[3])return true;if(!cross||c[2]<R[0]||c[0]>R[2]||c[3]<R[1]||c[1]>R[3])return false;if(e.t==='grp')return C.kidsIn(e,R).some(test);return geo(e).some(({p,c})=>{for(let i=0;i<(c?p.length:p.length-2);i+=2){const j=(i+2)%p.length;if(hitS(p[i],p[i+1],p[j],p[j+1]))return true}return false})};
  return D.ents.filter(e=>vis(e)&&!locked(e)&&test(e))}
 /* ---- measuring ---- */
 const deg=a=>nf(a*180/Math.PI,2)+'°',between=(c,a,b)=>{const t=C.norm(Math.atan2(b.y-c.y,b.x-c.x)-Math.atan2(a.y-c.y,a.x-c.x));return t>Math.PI?C.TAU-t:t};
@@ -3092,7 +3138,7 @@ function segAt(p){const e=leafAt(p);if(!e)return null;if(e.t==='circle')return{x
 function quick(p){const h=pick(p),s=h&&h.t!=='hatch'&&h.t!=='text'?segAt(p):null;
  if(s&&s.r){const e=s.full?mk('circle',{x:s.x,y:s.y,r:s.r}):mk('arc',{x:s.x,y:s.y,r:s.r,a0:s.a0,a1:s.a1});return{cap:'Yarıçap',big:fM(s.r),sub:(s.full?'Çevre ':'Yay boyu ')+fM(C.lenOf(e)),p:[e],nf:1,lb:[{x:p.x,y:p.y+20/view.k,t:'R '+fM(s.r)}]}}
  if(s){const l=dist(s.a,s.b);return{cap:'Uzunluk',big:fM(l),sub:rawL(l),p:[mkLn(s.a,s.b)],nf:1,lb:[{x:(s.a.x+s.b.x)/2,y:(s.a.y+s.b.y)/2,t:fM(l)}]}}
- let L=-1/0,R=1/0,B=-1/0,T=1/0;const f=e=>{if(e.t==='text'||e.t==='hatch'||e.t==='point'||!vis(e))return;const b=bb(e);if(!(b[0]<=p.x&&b[2]>=p.x||b[1]<=p.y&&b[3]>=p.y))return;if(e.kids){e.kids.forEach(f);return}
+ let L=-1/0,R=1/0,B=-1/0,T=1/0;const f=e=>{if(e.t==='text'||e.t==='hatch'||e.t==='point'||!vis(e))return;const b=bb(e);if(!(b[0]<=p.x&&b[2]>=p.x||b[1]<=p.y&&b[3]>=p.y))return;if(e.t==='grp'){new Set([...C.kidsIn(e,[p.x,b[1],p.x,b[3]]),...C.kidsIn(e,[b[0],p.y,b[2],p.y])]).forEach(f);return}
   for(const q of geo(e)){const a=q.p,n=a.length;for(let i=0;i<(q.c?n:n-2);i+=2){const j=(i+2)%n,x=a[i],y=a[i+1],z=a[j],w=a[j+1];if(y>p.y!==w>p.y){const c=x+(p.y-y)*(z-x)/(w-y);if(c<=p.x){if(c>L)L=c}else if(c<R)R=c}if(x>p.x!==z>p.x){const c=y+(p.x-x)*(w-y)/(z-x);if(c<=p.y){if(c>B)B=c}else if(c<T)T=c}}}};D.ents.forEach(f);
  const w=R-L,k=T-B,q=[],lb=[];if(isFinite(w)){q.push(mkLn({x:L,y:p.y},{x:R,y:p.y}));const z=w*view.k>260;lb.push({x:z?L+w*.2:p.x,y:p.y-(z?0:32/view.k),t:'↔ '+fM(w)})}if(isFinite(k)){q.push(mkLn({x:p.x,y:B},{x:p.x,y:T}));const z=k*view.k>170;lb.push({x:p.x+(z?0:68/view.k),y:z?T-k*.2:p.y+20/view.k,t:'↕ '+fM(k)})}
  if(!q.length)return null;
@@ -3104,22 +3150,22 @@ const ringOf=e=>{const p=geo(e)[0].p,o=[];for(let i=0;i<p.length;i+=2)o.push({x:
 /* a scale that shows about 25 lines across the area, rounded; the next hatches of this drawing keep it */
 function hatchK(L){const last=D.ents.find(e=>e.t==='hatch'&&e.mine&&e.pat);if(last)return last.pat.scale;let a=1/0,b=1/0,c=-1/0,d=-1/0;for(const q of L[0]){a=Math.min(a,q.x);b=Math.min(b,q.y);c=Math.max(c,q.x);d=Math.max(d,q.y)}const k=Math.min(c-a,d-b)/25/3.175,t=10**Math.floor(Math.log10(k));return+([1,2,5,10].find(q=>q*t>=k*.999)*t).toPrecision(2)}
 const hatchOf=(L,name=HS.name,ang=0,k=0)=>name==='SOLID'?{solid:true,pat:undefined,mine:1}:{solid:false,mine:1,pat:C.mkPat(name,ang,k||hatchK(L))};
-const edgesIn=b=>{const o=[],f=e=>{if(e.t==='text'||e.t==='hatch'||e.t==='point'||!vis(e))return;const q=bb(e);if(b&&(q[2]<b[0]||q[0]>b[2]||q[3]<b[1]||q[1]>b[3]))return;if(e.kids)e.kids.forEach(f);else o.push(e)};D.ents.forEach(f);return o};
-function*cutter(nm,fn){const T=nm==='Trim';let lim=null,n=0;if(sel.size){const s=new Set;const f=e=>e.kids?e.kids.forEach(f):s.add(e);picked().forEach(f);lim=[...s];sel=new Set;log(lim.length+' nesne sınır alındı.')}
+const edgesIn=b=>{const o=[],f=e=>{if(e.t==='text'||e.t==='hatch'||e.t==='point'||!vis(e))return;const q=bb(e);if(b&&(q[2]<b[0]||q[0]>b[2]||q[3]<b[1]||q[1]>b[3]))return;if(e.t==='grp')(b?C.kidsIn(e,b):C.kidsOf(e)).forEach(f);else o.push(e)};D.ents.forEach(f);return o};
+function*cutter(nm,fn){const T=nm==='Trim';let lim=null,n=0;if(sel.size){const s=new Set;const f=e=>e.t==='grp'?C.kidsOf(e).forEach(f):s.add(e);picked().forEach(f);lim=[...s];sel=new Set;log(lim.length+' nesne sınır alındı.')}
  const live=()=>lim?lim.map(e=>now.get(e.id)||e).filter(vis):edgesIn(null);let now=new Map,E=null,key=null;
  const edges=()=>{if(key!==D.ents){key=D.ents;now=new Map(D.ents.map(e=>[e.id,e]));E=live()}return E};
- const tryAt=(p,ex)=>{const e=pick(p);if(!e)return null;if(e.kids)return'block';if(!(e.v||e.r))return'type';if(locked(e))return'lock';const r=(ex?C.extendAt:C.trimAt)(e,edges(),p);return typeof r==='string'?r:{...r,src:e}};
+ const tryAt=(p,ex)=>{const e=pick(p);if(!e)return null;if(e.t==='grp')return'block';if(!(e.v||e.r))return'type';if(locked(e))return'lock';const r=(ex?C.extendAt:C.trimAt)(e,edges(),p);return typeof r==='string'?r:{...r,src:e}};
  let hk='',hv2=null;const hov=p=>{const k=p.x+','+p.y;if(k!==hk||key!==D.ents){hk=k;const r=tryAt(p,!T);hv2=r&&r.src?{p:[r.cut||r.add],lb:[]}:null}return hv2};
  while(true){const p=yield{k:'sel',raw:1,hov,m:T?'Trim: atılacak parçaya tıkla (Shift ile uzatır), bitince Enter':'Extend: uzatılacak çizginin ucuna yakın tıkla (Shift ile keser), bitince Enter',opts:n?[['U','Geri al']]:[]};if(p===null)return;if(p==='U'){if(n){docUndo();n--}continue}if(typeof p!=='object')continue;
   const ex=T?!!p.sh:!p.sh,r=tryAt(p,ex);if(!r||!r.src){log(!r?'Burada çizgi yok, üstüne tıkla.':r==='block'?'Bu bir blok. Önce Explode ile ayır, sonra tekrar dene.':r==='lock'?'Bu katman kilitli.':r==='type'?(ex?'Bu nesne uzatılamaz, açık bir çizgi, polyline ya da yay seç.':'Bu nesne kesilemez.'):ex?'Bu ucun önünde çarpacağı bir çizgi yok.':'Bu nesneyi kesen başka çizgi yok. Tamamını silmek için Sil’i kullan.');continue}
   const add2=ex?[{...r.e,id:r.src.id}]:r.keep;commit({ents:D.ents.flatMap(e=>e===r.src?add2:[e])},1);n++;log(ex?'Uzatıldı: +'+fM(C.lenOf(r.add))+'.':'Kesildi: '+fM(C.lenOf(r.cut))+' atıldı.')}}
-let clip=null;function copyClip(){const l=picked();if(!l.length){log('Önce kopyalanacak nesneleri seç.');return}const n=new Set,f=e=>{n.add(e.lay);e.kids&&e.kids.forEach(f)};l.forEach(f);clip={ents:l,unit:D.unit,from:D.name,layers:Object.fromEntries([...n].map(k=>[k,D.layers[k]||{col:7}]))};log(l.length+' nesne kopyalandı. Bu ya da başka penceredeki çizimde Yapıştır’a bas (Ctrl+V).')}
+let clip=null;function copyClip(){const l=picked();if(!l.length){log('Önce kopyalanacak nesneleri seç.');return}const n=new Set,f=e=>{n.add(e.lay);for(const k of C.laysOf(e))n.add(k)};l.forEach(f);clip={ents:l,unit:D.unit,from:D.name,layers:Object.fromEntries([...n].map(k=>[k,D.layers[k]||{col:7}]))};log(l.length+' nesne kopyalandı. Bu ya da başka penceredeki çizimde Yapıştır’a bas (Ctrl+V).')}
 /* ---- commands: generators that yield what they need next ---- */
 const pt=(m,x={})=>({k:'pt',m,...x});
 function*getSel(m='Nesneleri seç, bitince Enter'){if(!sel.size)while((yield{k:'sel',m})!==null);const p=picked().filter(e=>!locked(e));if(!p.length)log('Nesne seçilmedi.');return p}
 const apply=(l,m)=>l.map(e=>xf(e,m)),ids=l=>new Map(l.map(e=>[e.id,e]));
 const sim={v:false};let isoCur=null;
-const leafAt=p=>{const e=pick(p);if(!e||!e.kids)return e;const t=8/view.k;let m=INF,b=null;for(const k of e.kids){const d=dTo(k,p,t);if(d<m){m=d;b=k}}return b||e};
+const leafAt=p=>{const e=pick(p);if(!e||e.t!=='grp')return e;const t=8/view.k;let m=INF,b=null;for(const k of C.leaves({t:'grp',kids:C.kidsIn(e,[p.x-t,p.y-t,p.x+t,p.y+t])})){const d=dTo(k,p,t);if(d<m){m=d;b=k}}return b||e};
 function*similar(L,R){const l=yield*getSel('Benzerini seç: örnek nesneye tıkla, sonra Enter');if(!l.length)return;const key=e=>[e.t,e.nm||'',L?e.lay:'',e.t==='grp'?e.name:'',R?colour(e):''].join('|'),K=new Set(l.map(key)),inV=e=>{const b=bb(e);return b[0]>=Lx[0]&&b[1]>=Lx[1]&&b[2]<=Lx[2]&&b[3]<=Lx[3]},q=D.ents.filter(e=>vis(e)&&!locked(e)&&K.has(key(e))&&(!sim.v||inV(e)));
  sel=new Set([...l,...q].map(e=>e.id));vi=0;log(sel.size+' benzer nesne seçildi ('+(sim.v?'sadece ekranda tamamı görünenler':'bütün çizimde')+', aynı '+(L&&R?'katman ve renk':R?'renk, katmanı fark etmez':'katman')+').')}
 const CMD={
@@ -3146,7 +3192,7 @@ const CMD={
   if(p==='S'||p==='T'){if(n>2)it.push({e:mkPl(v,true),s:sg});v=[];sg=p==='S'?-1:1;show();continue}
   if(p==='U'){n?v.pop():it.pop();if(!it.length)sg=1;show();continue}if(typeof p!=='object')continue;
   if(mode){v.push(p);show();continue}
-  const h=pick(p),e=h&&C.areaOf(h)&&!h.kids?h:region(p);if(!e){log('Burada kapalı şekil yok. Çizgiler ayrıysa Join ile birleştir ya da “Köşe köşe” ölç.');continue}const at=it.findIndex(q=>q.e===e);at>=0?it.splice(at,1):it.push({e,s:sg});show()}
+  const h=pick(p),e=h&&C.areaOf(h)&&h.t!=='grp'?h:region(p);if(!e){log('Burada kapalı şekil yok. Çizgiler ayrıysa Join ile birleştir ya da “Köşe köşe” ölç.');continue}const at=it.findIndex(q=>q.e===e);at>=0?it.splice(at,1):it.push({e,s:sg});show()}
  if(measure)log((measure.cap||'Alan')+': '+fA(measure.a)+(measure.cap?' ('+measure.sub+')':' · çevre: '+fM(measure.l)))},
 *RADIUS(){while(true){const p=yield{k:'sel',raw:1,m:'Yarıçap: daireye ya da yaya tıkla, bitince Enter'};if(p===null)return;if(typeof p!=='object')continue;const q=segAt(p);if(!q||!q.r){log('Burada daire ya da yay yok, çizginin üstüne tıkla.');continue}
   const e=q.full?mk('circle',{x:q.x,y:q.y,r:q.r}):mk('arc',{x:q.x,y:q.y,r:q.r,a0:q.a0,a1:q.a1}),w=Math.atan2(p.y-q.y,p.x-q.x),E={x:q.x+q.r*Math.cos(w),y:q.y+q.r*Math.sin(w)};
@@ -3177,13 +3223,13 @@ const CMD={
   const V=edgesIn(Lx),q=C.enclose(V,p),r=q?null:region(p);if(!q&&!r){log('Burada kapalı alan bulunamadı. Bütün sınır ekranda görünsün, uçlar birbirine değsin.');continue}
   const o=q||ringOf(r),flat=o.flatMap(w=>[w.x,w.y]),isl=[];
   /* closed shapes inside stay empty */
-  const f=e=>{if(!vis(e))return;if(e.kids){e.kids.forEach(f);return}if(e.t==='hatch'||!C.isRegion(e)||e===r)return;const g=geo(e)[0].p;if(C.inside(g,p.x,p.y))return;const t=C.areaOf(e);if(t<=0)return;for(let i=0;i<g.length;i+=2)if(!C.inside(flat,g[i],g[i+1]))return;isl.push([t,e,g])};D.ents.forEach(f);isl.sort((a,b)=>b[0]-a[0]);const top=[];for(const w of isl)if(!top.some(t=>C.inside(t[2],w[2][0],w[2][1])||t[0]===w[0]&&dist(C.centroid(t[1]),C.centroid(w[1]))<1e-6))top.push(w);
+  const f=e=>{if(!vis(e))return;if(e.t==='grp'){C.kidsIn(e,bb(r)).forEach(f);return}if(e.t==='hatch'||!C.isRegion(e)||e===r)return;const g=geo(e)[0].p;if(C.inside(g,p.x,p.y))return;const t=C.areaOf(e);if(t<=0)return;for(let i=0;i<g.length;i+=2)if(!C.inside(flat,g[i],g[i+1]))return;isl.push([t,e,g])};D.ents.forEach(f);isl.sort((a,b)=>b[0]-a[0]);const top=[];for(const w of isl)if(!top.some(t=>C.inside(t[2],w[2][0],w[2][1])||t[0]===w[0]&&dist(C.centroid(t[1]),C.centroid(w[1]))<1e-6))top.push(w);
   done([o,...top.map(w=>ringOf(w[1]))],top.length?' ('+top.length+' iç boşluk hariç)':'');n++}},
 *LAYOFF(){const off=a=>{const L={...D.layers};for(const n of a)L[n]={...(L[n]||{col:7}),off:true};commit({layers:L},1);sel=new Set(picked().filter(vis).map(e=>e.id));ui();const c=a.includes(cur);log('Kapatıldı: '+a.join(', ')+'.'+(c?' Bu aktif katman; yeni çizdiklerin görünmez, sağdan başka katman seç.':'')+' Geri açmak için Layon.')};
- if(sel.size){off([...new Set(picked().flatMap(e=>e.kids?e.kids.map(k=>k.lay):[e.lay]))]);return}
+ if(sel.size){off([...new Set(picked().flatMap(e=>[...C.laysOf(e)]))]);return}
  let n=0;while(true){const p=yield{k:'sel',raw:1,m:'Layoff: kapatılacak katmandan bir nesneye tıkla, bitince Enter',opts:n?[['U','Geri al']]:[]};if(p===null)return;if(p==='U'){if(n){docUndo();n--}continue}if(typeof p!=='object')continue;
   const e=leafAt(p);if(!e){log('Burada nesne yok, çizginin üstüne tıkla.');continue}off([e.lay]);n++}},
-*LAYISO(){let keep=[];if(sel.size)keep=[...new Set(picked().flatMap(e=>e.kids?e.kids.map(k=>k.lay):[e.lay]))];
+*LAYISO(){let keep=[];if(sel.size)keep=[...new Set(picked().flatMap(e=>[...C.laysOf(e)]))];
  else while(true){const p=yield{k:'sel',raw:1,m:'Layiso: açık kalacak katmandan nesnelere tıkla, bitince Enter',opts:keep.length?[['U','Geri al']]:[]};if(p===null)break;if(p==='U'){keep.pop();log('Açık kalacak: '+(keep.join(', ')||'–'));continue}if(typeof p!=='object')continue;const e=leafAt(p);if(!e){log('Burada nesne yok, çizginin üstüne tıkla.');continue}if(!keep.includes(e.lay))keep.push(e.lay);log('Açık kalacak: '+keep.join(', ')+'. Başka katman için tıkla, bitince Enter.')}
  keep=keep.filter(n=>shown(D.layers[n]));if(!keep.length){log('Katman seçilmedi.');return}
  const L={...D.layers};let n=0;for(const[k,l]of Object.entries(L))if(!keep.includes(k)&&shown(l)){L[k]={...l,off:true,iso:true};n++}if(!n){log('Gizlenecek başka katman yok.');return}
@@ -3320,7 +3366,7 @@ function ui(){const P=picked(),A=[],one=P.length===1?P[0]:null;let a=0,l=0,nl=0;
  if(measure&&measure.cap){$('cap').textContent=measure.cap;$('big').textContent=measure.big;$('sub').textContent=measure.sub}
  else if(measure){$('cap').textContent=measure.d!=null?'Mesafe':measure.n>1?measure.n+' alanın toplamı':'Ölçülen alan';$('big').textContent=measure.d!=null?fM(measure.d):fA(measure.a);$('sub').textContent=measure.d!=null?(rawL(measure.d)?rawL(measure.d)+' · ':'')+'Δx '+nf(measure.dx)+' · Δy '+nf(measure.dy):(measure.l?'Çevre '+fM(measure.l):'')+(D.unit&&D.unit!=='m'?' · '+nf(measure.a,2)+' '+D.unit+'²':'')}
  else if(!a&&l){$('cap').textContent=one?'Uzunluk':nl+' çizginin toplam uzunluğu';$('big').textContent=fM(l);const h=one&&one.t==='pl'?C.areaOf(one):0;$('sub').textContent=[rawL(l),h>1e-9?'Kapatılırsa alan '+fA(h):''].filter(Boolean).join(' · ')}
- else{$('cap').textContent=P.length>1?'Seçilenlerin toplam alanı':'Alan';$('big').textContent=a?fA(a):'–';$('sub').textContent=a?(!l?'':(one?'Çevre ':'Toplam uzunluk ')+fM(l))+(D.unit&&D.unit!=='m'?' · '+nf(a,2)+' '+D.unit+'²':''):P.length?(P.some(e=>e.kids)?'Blok seçili. Uzunluk için Explode ile ayır ya da Mesafe’yi kullan':'Seçilende alan veya uzunluk yok'):'Bir polyline seç ya da Alan’a bas'}
+ else{$('cap').textContent=P.length>1?'Seçilenlerin toplam alanı':'Alan';$('big').textContent=a?fA(a):'–';$('sub').textContent=a?(!l?'':(one?'Çevre ':'Toplam uzunluk ')+fM(l))+(D.unit&&D.unit!=='m'?' · '+nf(a,2)+' '+D.unit+'²':''):P.length?(P.some(e=>e.t==='grp')?'Blok seçili. Uzunluk için Explode ile ayır ya da Mesafe’yi kullan':'Seçilende alan veya uzunluk yok'):'Bir polyline seç ya da Alan’a bas'}
  if(measure&&measure.a)A.push(el('div',{className:'acts'},el('button',{type:'button',textContent:'Alanı çizime yaz',onclick:()=>label(measure.p.length===1?measure.p:[measure.p[0]],measure.a)})));
  A.push(el('h2',{textContent:!P.length?'Özellikler':one?(one.nm||TN[one.t])+(one.t==='grp'?': '+one.name:''):P.length+' nesne seçili'}));
  if(!P.length)A.push(el('div',{className:'r'},el('span',{textContent:'Çizimde'}),el('output',{textContent:nf(D.ents.length)+' nesne'})));
@@ -3335,11 +3381,11 @@ function ui(){const P=picked(),A=[],one=P.length===1?P[0]:null;let a=0,l=0,nl=0;
    A.push(row('Köşe X',inp(ed(q.x),x=>setV(vi,{x}))),row('Köşe Y',inp(ed(q.y),y=>setV(vi,{y}))));if(e.t==='line'||z0!==z1)A.push(row('Köşe Z',inp(ed(q.z||0),z=>setV(vi,{z}))));if(vi<n-1||e.closed)A.push(row('Kenar uzunluğu',nf(C.segLen(q,e.v[(vi+1)%n]),4)));
    if(e.t==='pl'&&n>2)A.push(el('div',{className:'acts'},el('button',{type:'button',textContent:'Bu köşeyi sil',onclick:()=>replace(ids([{...e,v:e.v.filter((w,j)=>j!==vi)}]))}),el('button',{type:'button',textContent:'Ardına köşe ekle',onclick:()=>{const w=e.v[(vi+1)%n];replace(ids([{...e,v:[...e.v.slice(0,vi+1),{x:(q.x+w.x)/2,y:(q.y+w.y)/2,z:q.z,b:0},...e.v.slice(vi+1)].map((r,j)=>j===vi?{...r,b:0}:r)}]))}})))}
   else if(one&&one.r){A.push(row('Yarıçap',inp(ed(one.r),r=>{if(r>0)each(x=>({...x,r}));else ui()})),row('Merkez X',inp(ed(one.x),x=>each(e=>({...e,x})))),row('Merkez Y',inp(ed(one.y),y=>each(e=>({...e,y})))),row(one.t==='circle'?'Çevre':'Yay boyu',nf(l,4)));if(a)A.push(row('Alan',nf(a,4)))}
-  else if(one&&one.t==='text'){const t=el('input',{value:one.s.replace(/\n/g,' ↵ ')});t.onchange=()=>each(e=>({...e,s:t.value.replace(/ ?↵ ?/g,'\n')}));A.push(row('Metin',t),row('Yükseklik',inp(ed(one.h),h=>{if(h>0)each(e=>({...e,h}));else ui()})))}
+  else if(one&&one.t==='text'){const t=el('input',{value:one.s.replace(/\n/g,' ↵ ')});t.onchange=()=>each(e=>C.retext(e,t.value.replace(/ ?↵ ?/g,'\n')));A.push(row('Metin',t),row('Yükseklik',inp(ed(one.h),h=>{if(h>0)each(e=>{const k=h/e.h,r={...e,h};for(const n of['ew','eh','tw','rh'])if(e[n])r[n]=e[n]*k;return r});else ui()})))}
   else if(P.length&&P.every(e=>e.t==='hatch')){const h=P[0],nm=h.solid||!h.pat?'SOLID':h.pat.name,s=el('select');if(!PN2[nm])s.append(el('option',{value:nm,textContent:nm,selected:true}));for(const k in PN2)s.append(el('option',{value:k,textContent:PN2[k],selected:k===nm}));
    s.onchange=()=>{if(!PN2[s.value])return;HS.name=s.value;keepHS();each(e=>e.t==='hatch'?{...e,...hatchOf(e.loops,s.value,e.pat?e.pat.ang:0,e.mine&&e.pat?e.pat.scale:0)}:e)};A.push(row(P.length>1?'Toplam alan':'Alan',nf(a,4)),row('Desen',s));
    if(h.pat&&!h.solid)A.push(row('Desen açısı',inp(ed(h.pat.ang*180/Math.PI),v=>each(e=>e.pat?{...e,pat:C.turnPat(e.pat,v*Math.PI/180,e.pat.scale)}:e))),row('Desen ölçeği',inp(ed(h.pat.scale),v=>{if(v>0)each(e=>e.pat?{...e,pat:C.turnPat(e.pat,e.pat.ang,v)}:e);else ui()})))}
-  else if(one&&one.t==='grp')A.push(row('İçindeki nesne',String(one.kids.length)));
+  else if(one&&one.t==='grp')A.push(row('İçindeki nesne',nf((one.def||one).kids.length)));
   else if(P.length>1){A.push(row('Toplam uzunluk',nf(l,4)));if(a)A.push(row('Toplam alan',nf(a,4)))}
   {const box=(k,t)=>{const c=el('input',{type:'checkbox',id:'sim'+k,checked:sim[k]});c.onchange=()=>sim[k]=c.checked;return el('label',{className:'lay'},c,el('span',{textContent:t}))};A.push(el('h2',{textContent:'Benzerlerini seç'}),el('div',{className:'acts'},...[['Aynı katman','SELECTSIMILAR'],['Aynı renk','SELECTCOLOR'],['Katman + renk','SELECTBOTH']].map(([t,c])=>el('button',{type:'button',textContent:t,onclick:()=>run(c)}))),box('v','Sadece ekranda görünenler'))}
   const z=P.length<3000&&P.some(e=>{const r=C.zRange(e);return r[0]||r[1]});if(z)A.push(el('p',{className:'warn',textContent:'Seçimde Z değeri 0 olmayan nokta var. “Lines are not coplanar” hatasının sebebi budur; buradaki alan üstten görünüşe göre hesaplanır.'}),el('div',{className:'acts'},el('button',{type:'button',textContent:'Z değerlerini sıfırla',onclick:()=>each(C.flatZ)})));
@@ -3383,7 +3429,7 @@ async function out(){const from=act;if(!D.ents.length){log('Kaydedilecek nesne y
  const a=el('a',{href:URL.createObjectURL(new Blob([t],{type:'application/dxf'})),download:nm+'.dxf'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);log(nm+'.dxf indirildi.');chg=false;save();tabsUi();return true}
 /* ---- desktop app: install button, icon and version. The installed app always loads the published version ----
    Raise VER on every publish: people see it in the panel and in the message after an update. */
-const VER='26.12.2026-6';$('ver').textContent='Sürüm '+VER+'.';let fresh='',hv=null,started=false;
+const VER='28.12.2026-1';$('ver').textContent='Sürüm '+VER+'.';let fresh='',hv=null,started=false;
 try{const v=localStorage.getItem('surum');if(v!==VER){if(v)fresh=' Uygulama güncellendi, sürüm '+VER+'.';localStorage.setItem('surum',VER)}}catch{}
 function icon(n=256,full=0){const c=el('canvas',{width:n,height:n}),x=c.getContext('2d'),B='#191c1f',Y='#ffd21f';x.scale(n/256,n/256);x.fillStyle=B;x.beginPath();full?x.rect(0,0,256,256):x.roundRect(6,6,244,244,46);x.fill();if(full){x.translate(128,128);x.scale(.8,.8);x.translate(-128,-128)}
  const P=[[44,46],[212,46],[212,98],[154,98],[154,212],[102,212],[102,98],[44,98]];x.lineJoin='miter';x.beginPath();P.forEach(p=>x.lineTo(...p));x.closePath();x.fillStyle='#1f7ae0';x.fill();x.strokeStyle=Y;x.lineWidth=9;x.stroke();
@@ -3450,7 +3496,7 @@ let tabKey='';function tabsUi(){if(!act)return;const l=docs.map(d=>[d,...inDoc(d
 function sample(){const R=(x,y,w,h,lay)=>({...mkPl([{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}],true),lay}),T=(s,x,y)=>({...mk('text',{x,y,h:20,rot:0,s,ha:1,va:2}),lay:'Yazı'}),door=(x,y,a)=>[{...mk('arc',{x,y,r:85,a0:a,a1:a+Math.PI/2}),lay:'Kapı'},{...mk('line',{v:[P0({x,y}),P0({x:x+85*Math.cos(a),y:y+85*Math.sin(a)})]}),lay:'Kapı'}];
  const salon={...mkPl([{x:0,y:0},{x:560,y:0},{x:560,y:120,b:0},{x:560,y:380},{x:0,y:380},{x:0,y:290,b:.45},{x:0,y:90}],true),lay:'Oda'};
  return{e:[{...mkPl([{x:-20,y:-20},{x:930,y:-20},{x:930,y:720},{x:-20,y:720},{x:-20,y:290,b:.4},{x:-20,y:90}],true),lay:'Duvar',w:0},salon,R(575,0,335,250,'Oda'),R(0,395,400,305,'Oda'),R(415,395,145,305,'Oda'),R(575,265,335,435,'Oda'),T('Salon',280,250),T('Mutfak',742,125),T('Oda',200,547),T('Banyo',487,547),T('Yatak odası',742,482),...door(560,20,Math.PI/2),...door(300,395,0),...door(575,300,0)],s:salon.id}}
-const loaded=load().then(({l,w})=>{let m=0;const f=e=>{m=Math.max(m,e.id||0);e.kids&&e.kids.forEach(f)};for(const q of l)q.D.ents.forEach(f);C.setUid(m+1);
+const loaded=load().then(({l,w})=>{let m=0;const had=new Set,f=e=>{m=Math.max(m,e.id||0);const o=e.def||e;if(o.kids&&!had.has(o)){had.add(o);o.kids.forEach(f)}};for(const q of l)q.D.ents.forEach(f);C.setUid(m+1);
  if(w){mode=w.mode==='win'?'win':'max';tiled=!!w.tiled}for(const q of l)mkDoc(q.D,{...q,win:w&&w.w&&w.w[q.id]});
  if(l.length){activate(docs.find(d=>w&&d.id===w.act)||docs[docs.length-1]);log((l.length>1?l.length+' çizimin':'Son çizimin')+' geri yüklendi.'+fresh)}
  else{const x=sample(),d=mkDoc({ents:x.e,layers:{'0':{col:7},Duvar:{col:7},Oda:{col:4},Kapı:{col:30},Yazı:{col:9}},unit:'cm',name:'Örnek çizim'});d.demo=true;activate(d);sel=new Set([x.s]);log('Örnek çizim açık. '+(mob.matches?'Kendi dosyan için Dosya, Aç.':'Kendi dosyan için Aç’a bas ya da dosyaları buraya sürükle.'))}
