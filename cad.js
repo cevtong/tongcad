@@ -198,7 +198,19 @@ function clipRing(f,ext){let v=f.vertices.map(q=>({x:q.x,y:q.y}));if(v.length===
 /* ---- text cleanup ---- */
 const uni=s=>s.replace(/\\U\+([0-9a-f]{4})/gi,(_,h)=>String.fromCharCode(parseInt(h,16)));
 const pct=s=>uni(s||'').replace(/%%([cdpuo%])/gi,(_,c)=>({c:'Ø',d:'°',p:'±',u:'',o:'','%':'%'})[c.toLowerCase()]);
-const mtx=s=>pct(uni(s||'').replace(/\\\\/g,'\u0001').replace(/\\\{/g,'\u0002').replace(/\\\}/g,'\u0003').replace(/\\P/g,'\n').replace(/\\~/g,' ').replace(/\\S([^;]*?)[\^#\/]([^;]*);/g,'$1/$2').replace(/\\[ACcFfHhQTWp][^;\\]*;/g,'').replace(/\\[LlOoKkNX]/g,'').replace(/[{}]/g,'').replace(/\u0001/g,'\\').replace(/\u0002/g,'{').replace(/\u0003/g,'}').replace(/\r/g,''));
+/* where each plain character of an MTEXT lies in its source (t: {s,a,b}) and which codes stand between them (c: {k,a,b}) */
+function scan(raw){const t=[],c=[],n=raw.length;for(let i=0;i<n;){const a=i,ch=raw[i++],T=(s,b)=>{t.push({s,a,b});i=b},K=(k,b)=>{c.push({k,a,b});i=b};
+  if(ch==='{'||ch==='}'){K(ch,i);continue}if(ch==='\r'){K('r',i);continue}
+  if(ch==='^'&&i<n){const d=raw[i],m={J:'\n',I:'\t',' ':'^'}[d];if(m)T(m,i+1);else if(d==='M')K('r',i+1);else T('^',i);continue}
+  if(ch==='%'&&raw[i]==='%'&&/[cdpuo%]/i.test(raw[i+1]||'')){const p=pct(raw.slice(a,a+3));p?T(p,a+3):K('%',a+3);continue}
+  if(ch!=='\\'||i>=n){T(ch,i);continue}const d=raw[i++];
+  if('\\{}'.includes(d))T(d,i);else if(d==='~')T(' ',i);else if(d==='P'||d==='X'||d==='N')T('\n',i);
+  else if(d==='U'&&raw[i]==='+')T(String.fromCharCode(parseInt(raw.slice(i+1,i+5),16)||63),Math.min(n,i+5));else if(d==='M'&&raw[i]==='+')T('?',Math.min(n,i+6));
+  else if('LlOoKk'.includes(d))K(d,i);
+  else if('fFHWCcTQApS'.includes(d)){let e=i;while(e<n&&(raw[e]!==';'||d==='S'&&raw[e-1]==='\\'))e++;if(d==='S'){const m=/^((?:\\.|[^\\^#\/])*)[\^#\/]([\s\S]*)$/.exec(raw.slice(i,e)),un=s=>s.replace(/\\(.)/g,'$1').trim(),x=m?un(m[1])+'/'+un(m[2]):un(raw.slice(i,e));x?T(x,Math.min(n,e+1)):K('S',Math.min(n,e+1))}else K(d,Math.min(n,e+1))}
+  else T(d,i)}
+ return{t,c}}
+const mtx=raw=>scan(uni(raw||'')).t.map(q=>q.s).join('');
 
 /* fonts by file name; a line font (.shx) has no counterpart in a browser and is drawn with the page's own font (null) */
 const FF={arial:'Arial',arialbd:'Arial|b',ariali:'Arial|i',arialbi:'Arial|bi',arialn:'Arial Narrow',arialnb:'Arial Narrow|b',ariblk:'Arial Black',calibri:'Calibri',calibrib:'Calibri|b',calibrii:'Calibri|i',calibril:'Calibri Light',cambria:'Cambria',times:'Times New Roman',timesbd:'Times New Roman|b',timesi:'Times New Roman|i',tahoma:'Tahoma',tahomabd:'Tahoma|b',verdana:'Verdana',verdanab:'Verdana|b',segoeui:'Segoe UI',segoeuib:'Segoe UI|b',segoeuil:'Segoe UI Light',seguisb:'Segoe UI Semibold',comic:'Comic Sans MS',comicbd:'Comic Sans MS|b',cour:'Courier New',courbd:'Courier New|b',consola:'Consolas',trebuc:'Trebuchet MS',georgia:'Georgia',gothic:'Century Gothic',malgun:'Malgun Gothic',micross:'Microsoft Sans Serif',swiss:'Swis721 BT',isocpeur:'ISOCPEUR',isocteur:'ISOCTEUR'};
@@ -227,8 +239,21 @@ function mparse(raw,H=1){const P=[];let st={h:1,w:1,tr:1},ps={al:null,il:0,ir:0,
   buf+=d}
  flush();return P}
 const mesc=s=>s.replace(/\\/g,'\\\\').replace(/([{}])/g,'\\$1').replace(/\n/g,'\\P');
-/* new wording: it keeps the format of the beginning of the old text */
-function retext(e,s){const{raw,ew,eh,tw,...r}=e;if(raw){const p=mparse(raw,e.rh||e.h)[0],q=p.runs[0]||{};let o='';if(p.al!=null)o+='\\pxq'+'lcrj'[p.al]+';';if(q.f)o+=`\\f${q.f.n}|b${q.f.b}|i${q.f.i};`;if(q.h&&Math.abs(q.h-1)>1e-6)o+=`\\H${+q.h.toFixed(6)}x;`;if(q.w&&q.w!==1)o+=`\\W${q.w};`;if(q.col)o+=`\\C${q.col};`;if(o)r.raw=o+mesc(s);delete r.rh}if(e.fit){r.ha=0;delete r.fit}return{...r,s}}
+/* new wording: only the changed stretch is replaced, so every other letter keeps its font, colour and size */
+function reraw(raw,s){const{t}=scan(raw);if(!t.length)return raw+mesc(s);const old=t.map(q=>q.s).join(''),n=old.length,m=s.length;let p=0,q=0;while(p<n&&p<m&&old[p]===s[p])p++;while(q<n-p&&q<m-p&&old[n-1-q]===s[m-1-q])q++;
+ /* whole pieces only: a fraction counts as one piece */
+ let k=0,i=0;while(i<t.length&&k+t[i].s.length<=p)k+=t[i++].s.length;p=k;let j=t.length;k=n;while(j>i&&n-(k-t[j-1].s.length)<=q)k-=t[--j].s.length;q=n-k;
+ let o=raw.slice(0,i?t[i-1].b:t[0].a)+mesc(s.slice(p,m-q)),at=i?t[i-1].b:t[0].a;for(let x=i;x<j;x++){o+=raw.slice(at,t[x].a);at=t[x].b}return o+raw.slice(at)}
+function retext(e,s){const{ew,eh,tw,fit,...r}=e;if(r.raw)r.raw=reraw(r.raw,s);if(fit)r.ha=0;
+ /* a one-line text that gets more lines grows downwards */
+ if(!e.mt&&!e.va&&s.includes('\n')&&!e.s.includes('\n')){const m=textM(e);r.x=e.x+m[2]*e.h;r.y=e.y+m[3]*e.h;r.va=3;r.mt=true}else if(s.includes('\n'))r.mt=true;return{...r,s}}
+const drop=(raw,f)=>{let o='',at=0;for(const c of scan(raw).c){const x=f(c,raw.slice(c.a,c.b));if(x==null)continue;o+=raw.slice(at,c.a)+x;at=c.b}return o+raw.slice(at)};
+/* one font for the whole text */
+function refont(e,f){const{ew,eh,tw,fit,...r}=e;if(r.raw)r.raw=drop(r.raw,c=>/^f$/i.test(c.k)?'':null);if(f)r.f=f;else delete r.f;return r}
+/* alignment left 0, centre 1, right 2; the box of the text stays where it is. w: its width */
+function realign(e,ha,w){if(ha===e.ha&&!(e.raw&&/\\p[^;]*q/.test(e.raw)))return e;const c=Math.cos(e.rot),s=Math.sin(e.rot),d=(e.ww||w)*(ha-e.ha)/2,{fit,...r}=e;if(r.raw)r.raw=drop(r.raw,(c,x)=>{if(c.k!=='p')return null;const l=x.slice(2,-1).replace(/^x(?=.)/,'').split(',').filter(q=>q&&!/^x?q/.test(q.trim()));return l.length?'\\px'+l.join(',')+';':''});return{...r,ha,x:e.x+c*d,y:e.y+s*d}}
+/* alignment as it is seen: that of the first paragraph */
+const alignOf=e=>{const a=e.raw?mparse(e.raw)[0].al:null;return a==null?e.ha:a===3?0:a},fontIn=e=>{const r=e.raw&&mparse(e.raw)[0].runs.find(q=>q.s);return r&&r.f||e.f||null};
 
 /* ---- splines and ellipses ---- */
 function spline(e){const c=e.controlPoints||[],p=Math.max(1,e.degree||3),k=e.knots||[],w=e.weights&&e.weights.length===c.length?e.weights:null,o=[];
@@ -459,5 +484,5 @@ function zip(name,data){const T=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)
  const hd=(sig,ex)=>{const a=new DataView(new ArrayBuffer(ex?46:30));let o=0;const w=(v,n)=>{n===4?a.setUint32(o,v,true):a.setUint16(o,v,true);o+=n};w(sig,4);if(ex)w(20,2);w(20,2);w(0x800,2);w(0,2);w(tm,2);w(dt,2);w(c,4);w(data.length,4);w(data.length,4);w(nm.length,2);w(0,2);return new Uint8Array(a.buffer)};
  const a=hd(0x04034b50),z=hd(0x02014b50,1),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,1,true);e.setUint16(10,1,true);e.setUint32(12,46+nm.length,true);e.setUint32(16,30+nm.length+data.length,true);return new Blob([a,nm,data,z,nm,e.buffer],{type:'application/zip'})}
 
-return{sortsOf,oleImage,hook,textM,mparse,retext,kidsOf,kidsIn,laysOf,leaves,boxes,boxTo,minv,TAU,ACI,near,dist,geo,bb,grow,extents,areaV,areaOf,lenOf,lenV,flatV,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,curve,meet,tOn,trimAt,extendAt,enclose,PAT,mkPat,turnPat,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
+return{sortsOf,oleImage,hook,textM,mparse,retext,refont,realign,alignOf,fontIn,kidsOf,kidsIn,laysOf,leaves,boxes,boxTo,minv,TAU,ACI,near,dist,geo,bb,grow,extents,areaV,areaOf,lenOf,lenV,flatV,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,curve,meet,tOn,trimAt,extendAt,enclose,PAT,mkPat,turnPat,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
 if(typeof module!=='undefined')module.exports=CAD;
