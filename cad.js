@@ -63,6 +63,15 @@ const laysOf=e=>e.t==='grp'?laysIn(e.def||e):new Set(e.cl?[e.lay,e.cl]:[e.lay]);
 const leaves=(e,o=[])=>{if(e.t!=='grp')o.push(e);else for(const k of kidsOf(e))leaves(k,o);return o};
 function grow(b,c){b[0]=Math.min(b[0],c[0]);b[1]=Math.min(b[1],c[1]);b[2]=Math.max(b[2],c[2]);b[3]=Math.max(b[3],c[3])}
 function extents(ents){const b=[1/0,1/0,-1/0,-1/0];for(const e of ents)grow(b,bb(e));return b[0]<=b[2]?b:null}
+/* small leftovers lying far away from the drawing: groups of objects that hold next to nothing of it, are small beside it,
+   and make the whole at least twice as large. The drawing itself, however many plans it has, is never left out. */
+const NC=new WeakMap(),count=e=>{if(e.t!=='grp')return 1;const o=e.def||e;let n=NC.get(o);if(n==null){n=0;for(const k of o.kids)n+=count(k);NC.set(o,n)}return n};
+function strays(ents){let L=[];for(const e of ents){const b=bb(e);if(isFinite(b[0])&&isFinite(b[2]))L.push({e,b,n:count(e)})}const out=[],span=l=>{const b=[1/0,1/0,-1/0,-1/0];for(const q of l)grow(b,q.b);return Math.hypot(b[2]-b[0],b[3]-b[1])};
+ while(L.length>1){const all=span(L),gap=all*.02,G=[],todo=[[L,0,0]];
+  while(todo.length){const[l,a,same]=todo.pop();l.sort((p,q)=>p.b[a]-q.b[a]);const o=[];let c=[],m=-1/0;for(const q of l){if(c.length&&q.b[a]>m+gap){o.push(c);c=[]}c.push(q);m=Math.max(m,q.b[a+2])}o.push(c);if(o.length>1)for(const x of o)todo.push([x,1-a,0]);else if(same)G.push(l);else todo.push([l,1-a,1])}
+  if(G.length<2)break;let sum=0,main=null,mw=-1;const W=G.map(l=>{const w=l.reduce((s,q)=>s+q.n,0);sum+=w;if(w>mw){mw=w;main=l}return w}),D=span(main),far=G.filter((l,i)=>l!==main&&W[i]<sum*.02&&span(l)<D*.1);if(!far.length)break;
+  const f=new Set(far),rest=G.filter(l=>!f.has(l)).flat();if(span(rest)*2>all)break;for(const l of far)for(const q of l)out.push(q.e);L=rest}
+ return out}
 function ring(v,n){let a=0;const o=v[0];for(let i=1;i<n-1;i++)a+=(v[i].x-o.x)*(v[i+1].y-o.y)-(v[i+1].x-o.x)*(v[i].y-o.y);return a/2}
 /* signed area including arc segments; an open polyline is closed with a straight line, as AutoCAD does */
 function areaV(v,closed){const n=v.length;if(n<2)return 0;let a=ring(v,n);const m=closed?n:n-1;for(let i=0;i<m;i++)if(v[i].b){const d=dist(v[i],v[(i+1)%n]);if(d<1e-12)continue;const th=4*Math.atan(v[i].b),r=d/2/Math.sin(th/2);a+=r*r*(th-Math.sin(th))/2}return a}
@@ -484,5 +493,5 @@ function zip(name,data){const T=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)
  const hd=(sig,ex)=>{const a=new DataView(new ArrayBuffer(ex?46:30));let o=0;const w=(v,n)=>{n===4?a.setUint32(o,v,true):a.setUint16(o,v,true);o+=n};w(sig,4);if(ex)w(20,2);w(20,2);w(0x800,2);w(0,2);w(tm,2);w(dt,2);w(c,4);w(data.length,4);w(data.length,4);w(nm.length,2);w(0,2);return new Uint8Array(a.buffer)};
  const a=hd(0x04034b50),z=hd(0x02014b50,1),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,1,true);e.setUint16(10,1,true);e.setUint32(12,46+nm.length,true);e.setUint32(16,30+nm.length+data.length,true);return new Blob([a,nm,data,z,nm,e.buffer],{type:'application/zip'})}
 
-return{sortsOf,oleImage,hook,textM,mparse,retext,refont,realign,alignOf,fontIn,kidsOf,kidsIn,laysOf,leaves,boxes,boxTo,minv,TAU,ACI,near,dist,geo,bb,grow,extents,areaV,areaOf,lenOf,lenV,flatV,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,curve,meet,tOn,trimAt,extendAt,enclose,PAT,mkPat,turnPat,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
+return{sortsOf,oleImage,hook,textM,mparse,retext,refont,realign,alignOf,fontIn,kidsOf,kidsIn,laysOf,leaves,boxes,boxTo,minv,TAU,ACI,near,dist,geo,bb,grow,extents,strays,areaV,areaOf,lenOf,lenV,flatV,segLen,sweep,inside,isRegion,ringed,centroid,bulgeArc,M,xf,flatZ,zRange,join,explode,curve,meet,tOn,trimAt,extendAt,enclose,PAT,mkPat,turnPat,fromDb,parseDxf,decode,writeDxf,zip,nid,setUid,norm}})();
 if(typeof module!=='undefined')module.exports=CAD;
